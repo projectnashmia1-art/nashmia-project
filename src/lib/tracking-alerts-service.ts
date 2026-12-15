@@ -135,7 +135,7 @@ export async function saveShipmentSubscription(
  */
 function formatUtcTimestamp(dateInput?: string | Date): string {
   const d = dateInput ? new Date(dateInput) : new Date();
-  if (isNaN(d.getTime())) return "24 Sep 2026 - 12:00 UTC";
+  if (isNaN(d.getTime())) return "Pending";
 
   const day = d.getUTCDate().toString().padStart(2, "0");
   const months = [

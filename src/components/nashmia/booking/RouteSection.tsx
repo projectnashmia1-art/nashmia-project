@@ -53,22 +53,24 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
   return (
     <section
       id="section-route"
-      className="glass-card rounded-[24px] p-6 sm:p-8 transition-all duration-300 hover:shadow-[0_20px_50px_rgba(15,23,42,0.06)]"
+      className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 sm:p-8 shadow-2xs transition-colors"
     >
       {/* Section Header */}
       <div className="mb-6 flex items-start justify-between">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-[#6A80A9]/10 text-xs font-bold text-[#6A80A9]">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-xs font-bold tabular-nums text-white dark:text-zinc-100">
               02
             </span>
-            <h2 className="text-xl font-bold tracking-tight text-black sm:text-2xl">Route</h2>
+            <h2 className="text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-2xl">
+              Route
+            </h2>
           </div>
-          <p className="text-xs text-slate-500 sm:text-sm">
+          <p className="text-xs text-slate-500 dark:text-zinc-400 sm:text-sm">
             Define where the container is loading and where it is going.
           </p>
         </div>
-        <span className="hidden rounded-full border border-slate-200/80 bg-white/60 px-3 py-1 text-[11px] font-medium text-slate-500 sm:inline-block">
+        <span className="hidden rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 sm:inline-block">
           Maritime Corridor
         </span>
       </div>
@@ -78,11 +80,11 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
         {/* PORT OF LOADING */}
         <div className="space-y-2" ref={polRef}>
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
               Port of Loading (POL) <span className="text-rose-500">*</span>
             </label>
             {pol && (
-              <span className="rounded-md bg-[#6A80A9]/10 px-2 py-0.5 text-[10px] font-bold text-[#6A80A9]">
+              <span className="rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-bold text-slate-950 dark:text-zinc-100">
                 {pol.code}
               </span>
             )}
@@ -96,48 +98,56 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
                 setPodOpen(false);
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-[16px] border bg-white/80 px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#6A80A9]/30",
-                polOpen ? "border-[#6A80A9] ring-2 ring-[#6A80A9]/20" : "border-slate-200/90",
-                errors?.pol && !pol && "border-rose-400 bg-rose-50/30",
+                "flex w-full items-center justify-between rounded-xl border bg-white dark:bg-[#161922] px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 cursor-pointer",
+                polOpen
+                  ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
+                  : "border-slate-200 dark:border-white/10 hover:dark:border-white/20",
+                errors?.pol &&
+                  !pol &&
+                  "border-rose-400 dark:border-rose-500/50 bg-rose-50/30 dark:bg-rose-500/10",
               )}
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                  <Anchor className="size-4 text-[#6A80A9]" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
+                  <Anchor className="size-4" />
                 </div>
                 <div>
                   {pol ? (
                     <div>
-                      <p className="font-semibold text-black">{pol.name}</p>
-                      <p className="text-[11px] text-slate-500">{pol.fullLabel}</p>
+                      <p className="font-semibold text-slate-950 dark:text-zinc-100">{pol.name}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {pol.fullLabel}
+                      </p>
                     </div>
                   ) : (
-                    <span className="text-slate-400">Select origin port...</span>
+                    <span className="text-slate-400 dark:text-zinc-500">Select origin port...</span>
                   )}
                 </div>
               </div>
               <ChevronDown
                 className={cn(
-                  "size-4 text-slate-400 transition-transform duration-200",
-                  polOpen && "rotate-180 text-black",
+                  "size-4 text-slate-400 dark:text-zinc-500 transition-transform duration-200",
+                  polOpen && "rotate-180 text-slate-950 dark:text-zinc-100",
                 )}
               />
             </button>
 
             {errors?.pol && !pol && (
-              <p className="mt-1 text-[11px] font-medium text-rose-500">{errors.pol}</p>
+              <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+                {errors.pol}
+              </p>
             )}
 
             {polOpen && (
-              <div className="glass-card-strong absolute z-30 mt-2 max-h-64 w-full overflow-hidden rounded-[18px] border border-white/90 p-2 shadow-[0_16px_40px_rgba(15,23,42,0.12)] animate-in fade-in zoom-in-95">
+              <div className="absolute z-30 mt-2 max-h-64 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-2 shadow-xl dark:shadow-[0_18px_40px_rgba(0,0,0,0.65)] animate-in fade-in zoom-in-95">
                 <div className="relative mb-2 px-1">
-                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400" />
+                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400 dark:text-zinc-500" />
                   <input
                     type="text"
                     value={polSearch}
                     onChange={(e) => setPolSearch(e.target.value)}
                     placeholder="Search origin port or country..."
-                    className="w-full rounded-xl border border-slate-200/80 bg-white/95 py-2 pl-9 pr-3 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 pl-9 pr-3 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none"
                     autoFocus
                   />
                 </div>
@@ -152,17 +162,22 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
                         setPolSearch("");
                       }}
                       className={cn(
-                        "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[#E8F1F3]/80",
-                        pol?.code === port.code && "bg-[#6A80A9]/10 font-semibold text-[#6A80A9]",
+                        "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer",
+                        pol?.code === port.code &&
+                          "bg-slate-100 dark:bg-white/10 font-semibold text-slate-950 dark:text-zinc-100",
                       )}
                     >
                       <div>
-                        <span className="font-semibold text-black">{port.name}</span>
-                        <span className="ml-2 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                          {port.name}
+                        </span>
+                        <span className="ml-2 text-[11px] text-slate-500 dark:text-zinc-400">
                           {port.code} • {port.country}
                         </span>
                       </div>
-                      {pol?.code === port.code && <Check className="size-4 text-[#6A80A9]" />}
+                      {pol?.code === port.code && (
+                        <Check className="size-4 text-slate-950 dark:text-zinc-100" />
+                      )}
                     </button>
                   ))}
                 </div>
@@ -173,20 +188,20 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
 
         {/* DIRECTIONAL VISUALIZER */}
         <div className="my-2 flex flex-col items-center justify-center px-2 lg:my-0">
-          <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+          <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-zinc-500">
             <span>PORT OF LOADING</span>
-            <ArrowRight className="size-3 text-[#6A80A9]" />
+            <ArrowRight className="size-3 text-slate-950 dark:text-zinc-200" />
             <span>PORT OF DISCHARGE</span>
           </div>
 
-          <div className="relative mt-2 flex w-full min-w-[140px] items-center justify-center">
-            <div className="h-[2px] w-full bg-gradient-to-r from-[#6A80A9]/20 via-[#6A80A9] to-[#6A80A9]/20" />
-            <div className="absolute flex size-7 items-center justify-center rounded-full border border-white bg-white shadow-sm ring-2 ring-[#6A80A9]/20">
-              <Compass className="size-3.5 text-[#6A80A9] animate-[spin_12s_linear_infinite]" />
+          <div className="relative mt-2.5 flex w-full min-w-[140px] items-center justify-center">
+            <div className="h-[1.5px] w-full bg-slate-200 dark:bg-white/15" />
+            <div className="absolute flex size-7 items-center justify-center rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] shadow-2xs">
+              <Compass className="size-3.5 text-slate-950 dark:text-zinc-100" />
             </div>
           </div>
 
-          <span className="mt-1 text-[11px] font-medium text-slate-500">
+          <span className="mt-1.5 text-[11px] font-semibold text-slate-600 dark:text-zinc-400 tabular-nums">
             {pol?.code ?? "POL"} → {pod?.code ?? "POD"}
           </span>
         </div>
@@ -194,11 +209,11 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
         {/* PORT OF DISCHARGE */}
         <div className="space-y-2" ref={podRef}>
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
               Port of Discharge (POD) <span className="text-rose-500">*</span>
             </label>
             {pod && (
-              <span className="rounded-md bg-[#6A80A9]/10 px-2 py-0.5 text-[10px] font-bold text-[#6A80A9]">
+              <span className="rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-bold text-slate-950 dark:text-zinc-100">
                 {pod.code}
               </span>
             )}
@@ -212,48 +227,58 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
                 setPolOpen(false);
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-[16px] border bg-white/80 px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#6A80A9]/30",
-                podOpen ? "border-[#6A80A9] ring-2 ring-[#6A80A9]/20" : "border-slate-200/90",
-                errors?.pod && !pod && "border-rose-400 bg-rose-50/30",
+                "flex w-full items-center justify-between rounded-xl border bg-white dark:bg-[#161922] px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 cursor-pointer",
+                podOpen
+                  ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
+                  : "border-slate-200 dark:border-white/10 hover:dark:border-white/20",
+                errors?.pod &&
+                  !pod &&
+                  "border-rose-400 dark:border-rose-500/50 bg-rose-50/30 dark:bg-rose-500/10",
               )}
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                  <MapPin className="size-4 text-[#6A80A9]" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
+                  <MapPin className="size-4" />
                 </div>
                 <div>
                   {pod ? (
                     <div>
-                      <p className="font-semibold text-black">{pod.name}</p>
-                      <p className="text-[11px] text-slate-500">{pod.fullLabel}</p>
+                      <p className="font-semibold text-slate-950 dark:text-zinc-100">{pod.name}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {pod.fullLabel}
+                      </p>
                     </div>
                   ) : (
-                    <span className="text-slate-400">Select destination port...</span>
+                    <span className="text-slate-400 dark:text-zinc-500">
+                      Select destination port...
+                    </span>
                   )}
                 </div>
               </div>
               <ChevronDown
                 className={cn(
-                  "size-4 text-slate-400 transition-transform duration-200",
-                  podOpen && "rotate-180 text-black",
+                  "size-4 text-slate-400 dark:text-zinc-500 transition-transform duration-200",
+                  podOpen && "rotate-180 text-slate-950 dark:text-zinc-100",
                 )}
               />
             </button>
 
             {errors?.pod && !pod && (
-              <p className="mt-1 text-[11px] font-medium text-rose-500">{errors.pod}</p>
+              <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+                {errors.pod}
+              </p>
             )}
 
             {podOpen && (
-              <div className="glass-card-strong absolute z-30 mt-2 max-h-64 w-full overflow-hidden rounded-[18px] border border-white/90 p-2 shadow-[0_16px_40px_rgba(15,23,42,0.12)] animate-in fade-in zoom-in-95">
+              <div className="absolute z-30 mt-2 max-h-64 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-2 shadow-xl dark:shadow-[0_18px_40px_rgba(0,0,0,0.65)] animate-in fade-in zoom-in-95">
                 <div className="relative mb-2 px-1">
-                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400" />
+                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400 dark:text-zinc-500" />
                   <input
                     type="text"
                     value={podSearch}
                     onChange={(e) => setPodSearch(e.target.value)}
                     placeholder="Search destination port or country..."
-                    className="w-full rounded-xl border border-slate-200/80 bg-white/95 py-2 pl-9 pr-3 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 pl-9 pr-3 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none"
                     autoFocus
                   />
                 </div>
@@ -268,17 +293,22 @@ export function RouteSection({ pol, onSelectPol, pod, onSelectPod, errors }: Rou
                         setPodSearch("");
                       }}
                       className={cn(
-                        "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors hover:bg-[#E8F1F3]/80",
-                        pod?.code === port.code && "bg-[#6A80A9]/10 font-semibold text-[#6A80A9]",
+                        "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer",
+                        pod?.code === port.code &&
+                          "bg-slate-100 dark:bg-white/10 font-semibold text-slate-950 dark:text-zinc-100",
                       )}
                     >
                       <div>
-                        <span className="font-semibold text-black">{port.name}</span>
-                        <span className="ml-2 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                          {port.name}
+                        </span>
+                        <span className="ml-2 text-[11px] text-slate-500 dark:text-zinc-400">
                           {port.code} • {port.country}
                         </span>
                       </div>
-                      {pod?.code === port.code && <Check className="size-4 text-[#6A80A9]" />}
+                      {pod?.code === port.code && (
+                        <Check className="size-4 text-slate-950 dark:text-zinc-100" />
+                      )}
                     </button>
                   ))}
                 </div>

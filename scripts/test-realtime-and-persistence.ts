@@ -14,7 +14,9 @@ async function runVerification() {
   console.log("Connection result:", connResult);
 
   if (!isSupabaseConfigured) {
-    console.warn("Supabase credentials not configured in local environment; verifying offline fallback resilience.");
+    console.warn(
+      "Supabase credentials not configured in local environment; verifying offline fallback resilience.",
+    );
     return;
   }
 
@@ -47,7 +49,9 @@ async function runVerification() {
 
   console.log("Successfully created test booking with ID:", newBooking.id);
 
-  console.log("\n3. Verifying retrieval via fetchBookingsFromSupabase and fetchBookingByIdFromSupabase...");
+  console.log(
+    "\n3. Verifying retrieval via fetchBookingsFromSupabase and fetchBookingByIdFromSupabase...",
+  );
   const retrieved = await fetchBookingByIdFromSupabase(newBooking.id);
 
   if (!retrieved) {
@@ -70,7 +74,9 @@ async function runVerification() {
     process.exit(1);
   }
 
-  console.log("\n4. Updating test booking to Confirmed status via database confirmation workflow...");
+  console.log(
+    "\n4. Updating test booking to Confirmed status via database confirmation workflow...",
+  );
   const confirmResult = await confirmBookingAndMovementInDatabase({
     bookingId: newBooking.id,
     movementNumber: testMovNumber,
@@ -112,10 +118,7 @@ async function runVerification() {
     rate_amount: updatedBooking?.rate_amount,
   });
 
-  if (
-    updatedBooking?.status !== "Confirmed" &&
-    updatedBooking?.status !== "Booking Confirmed"
-  ) {
+  if (updatedBooking?.status !== "Confirmed" && updatedBooking?.status !== "Booking Confirmed") {
     console.error("Booking status did not update to Confirmed!");
     process.exit(1);
   }

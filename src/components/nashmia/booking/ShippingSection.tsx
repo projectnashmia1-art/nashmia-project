@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import {
   AlertCircle,
   Check,
@@ -9,16 +9,11 @@ import {
   Info,
   MessageSquareQuote,
   Receipt,
-  Route as RouteIcon,
   Search,
   Send,
-  Ship,
-  Sparkles,
   X,
 } from "lucide-react";
 import {
-  SHIPPING_LINES,
-  BOOKING_AGENTS,
   RATE_CARDS,
   type ShippingLine,
   type BookingAgent,
@@ -30,6 +25,7 @@ import {
 import type { FullRateCardRecord } from "@/types/rate-card.types";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useVerticalSwipeGesture } from "@/hooks/use-vertical-swipe-gesture";
 
 interface ShippingSectionProps {
   shippingLine?: ShippingLine | null;
@@ -95,6 +91,42 @@ export function ShippingSection({
       : matchedRate?.ratePerContainer || 0;
 
   const totalCalculatedFreight = effectiveRate * quantity;
+
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const rateBackdropRef = useRef<HTMLDivElement>(null);
+  const handleRateDragProgress = useCallback((progress: number) => {
+    const el = rateBackdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
+  const { setElementRef: setRateSheetRef, setHandleRef: setRateHandleRef } =
+    useVerticalSwipeGesture<HTMLDivElement>({
+      onDismiss: () => setRateDirectoryOpen(false),
+      enabled: isMobileViewport && rateDirectoryOpen,
+      onDragProgress: handleRateDragProgress,
+    });
 
   const agentRef = useRef<HTMLDivElement>(null);
 
@@ -187,24 +219,24 @@ export function ShippingSection({
   return (
     <section
       id="section-shipping"
-      className="glass-card rounded-[24px] p-6 sm:p-8 transition-all duration-300 hover:shadow-[0_20px_50px_rgba(15,23,42,0.06)]"
+      className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 sm:p-8 shadow-2xs transition-colors hover:border-slate-300/90 dark:hover:border-white/15"
     >
       {/* Section Header */}
       <div className="mb-6 flex items-start justify-between">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-[#6A80A9]/10 text-xs font-bold text-[#6A80A9]">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-xs font-bold text-white dark:text-zinc-100 tabular-nums">
               03
             </span>
-            <h2 className="text-xl font-bold tracking-tight text-black sm:text-2xl">
+            <h2 className="text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-2xl">
               Shipping Details
             </h2>
           </div>
-          <p className="text-xs text-slate-500 sm:text-sm">
+          <p className="text-xs text-slate-500 dark:text-zinc-400 sm:text-sm">
             Select the booking partner and forwarders for freight procurement.
           </p>
         </div>
-        <span className="hidden rounded-full border border-slate-200/80 bg-white/60 px-3 py-1 text-[11px] font-medium text-slate-500 sm:inline-block">
+        <span className="hidden rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2.5 py-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400 sm:inline-block">
           Approved Rate Cards
         </span>
       </div>
@@ -214,11 +246,12 @@ export function ShippingSection({
         {/* BOOKING AGENT / FORWARDER */}
         <div className="space-y-2" ref={agentRef}>
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Booking Agents / Forwarders <span className="text-rose-500">*</span>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+              Booking Agents / Forwarders{" "}
+              <span className="text-rose-500 dark:text-rose-400">*</span>
             </label>
             {selectedAgents.length > 0 && (
-              <span className="rounded-md bg-[#6A80A9]/10 px-2 py-0.5 text-[10px] font-semibold text-[#6A80A9]">
+              <span className="rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
                 {selectedAgents.length === 1
                   ? selectedAgents[0].contractTier || "1 Forwarder"
                   : `${selectedAgents.length} Forwarders Selected`}
@@ -233,24 +266,30 @@ export function ShippingSection({
                 setAgentOpen((prev) => !prev);
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-[16px] border bg-white/80 px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#6A80A9]/30",
-                agentOpen ? "border-[#6A80A9] ring-2 ring-[#6A80A9]/20" : "border-slate-200/90",
+                "flex w-full items-center justify-between rounded-xl border bg-white dark:bg-[#161922] px-4 py-3.5 text-left text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 cursor-pointer",
+                agentOpen
+                  ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
+                  : "border-slate-200/90 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20",
                 errors?.bookingAgent &&
                   selectedAgents.length === 0 &&
-                  "border-rose-400 bg-rose-50/30",
+                  "border-rose-400 dark:border-rose-500/60 bg-rose-50/30 dark:bg-rose-500/10",
               )}
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                  <Send className="size-4 text-[#6A80A9]" />
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
+                  <Send className="size-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   {selectedAgents.length === 0 ? (
-                    <span className="text-slate-400">Select booking agents / forwarders...</span>
+                    <span className="text-slate-400 dark:text-zinc-500">
+                      Select booking agents / forwarders...
+                    </span>
                   ) : selectedAgents.length === 1 ? (
                     <div>
-                      <p className="font-semibold text-black truncate">{selectedAgents[0].name}</p>
-                      <p className="text-[11px] text-slate-500 truncate">
+                      <p className="font-semibold text-slate-950 dark:text-zinc-100 truncate">
+                        {selectedAgents[0].name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                         {selectedAgents[0].contractTier || "Booking Agent"}
                         {selectedAgents[0].code ? ` • ${selectedAgents[0].code}` : ""}
                         {selectedAgents[0].email ? ` • ${selectedAgents[0].email}` : ""}
@@ -258,10 +297,10 @@ export function ShippingSection({
                     </div>
                   ) : (
                     <div>
-                      <p className="font-semibold text-black truncate">
+                      <p className="font-semibold text-slate-950 dark:text-zinc-100 truncate tabular-nums">
                         {selectedAgents.length} Forwarders Selected
                       </p>
-                      <p className="text-[11px] text-[#6A80A9] truncate font-medium">
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-400 truncate font-medium">
                         {selectedAgents.map((a) => a.name).join(", ")}
                       </p>
                     </div>
@@ -270,8 +309,8 @@ export function ShippingSection({
               </div>
               <ChevronDown
                 className={cn(
-                  "size-4 shrink-0 text-slate-400 transition-transform duration-200 ml-2",
-                  agentOpen && "rotate-180 text-black",
+                  "size-4 shrink-0 text-slate-400 dark:text-zinc-500 transition-transform duration-200 ml-2",
+                  agentOpen && "rotate-180 text-slate-950 dark:text-zinc-100",
                 )}
               />
             </button>
@@ -282,16 +321,20 @@ export function ShippingSection({
                 {selectedAgents.map((agent) => (
                   <span
                     key={agent.id}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#6A80A9]/20 bg-[#E8F1F3]/80 px-2 py-1 text-[11px] font-medium text-slate-800"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2.5 py-1 text-[11px] font-medium text-slate-800 dark:text-zinc-200"
                   >
-                    <span className="font-semibold">{agent.name}</span>
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                      {agent.name}
+                    </span>
                     {agent.email && (
-                      <span className="text-[10px] text-slate-500">({agent.email})</span>
+                      <span className="text-[10px] text-slate-500 dark:text-zinc-400">
+                        ({agent.email})
+                      </span>
                     )}
                     <button
                       type="button"
                       onClick={(e) => handleRemoveAgent(agent.id, e)}
-                      className="ml-0.5 rounded-full p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition-colors"
+                      className="ml-0.5 rounded-full p-0.5 text-slate-400 dark:text-zinc-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
                       title={`Remove ${agent.name}`}
                     >
                       <X className="size-3" />
@@ -302,42 +345,44 @@ export function ShippingSection({
             )}
 
             {errors?.bookingAgent && selectedAgents.length === 0 && (
-              <p className="mt-1 text-[11px] font-medium text-rose-500">{errors.bookingAgent}</p>
+              <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+                {errors.bookingAgent}
+              </p>
             )}
 
             {agentOpen && (
-              <div className="glass-card-strong absolute z-30 mt-2 max-h-80 w-full overflow-hidden rounded-[18px] border border-white/90 p-2.5 shadow-[0_16px_40px_rgba(15,23,42,0.12)] animate-in fade-in zoom-in-95">
+              <div className="absolute z-30 mt-2 max-h-80 w-full overflow-hidden rounded-2xl border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#14171F] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] animate-in fade-in zoom-in-95">
                 {/* Search & Quick Multi-Select Actions */}
                 <div className="mb-2 space-y-2 px-1">
                   <div className="relative">
-                    <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400" />
+                    <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400 dark:text-zinc-500" />
                     <input
                       type="text"
                       value={agentSearch}
                       onChange={(e) => setAgentSearch(e.target.value)}
                       placeholder="Search forwarder name, email, code..."
-                      className="w-full rounded-xl border border-slate-200/80 bg-white/95 py-2 pl-9 pr-3 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 pl-9 pr-3 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none"
                       autoFocus
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                    <span className="font-semibold text-slate-700">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 pt-0.5">
+                    <span className="font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
                       {selectedAgents.length} of {agentsList.length} forwarders selected
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={handleSelectAllAgents}
-                        className="text-[#6A80A9] hover:underline font-semibold"
+                        className="text-slate-950 dark:text-zinc-100 hover:underline font-semibold cursor-pointer"
                       >
                         Select All
                       </button>
-                      <span className="text-slate-300">|</span>
+                      <span className="text-slate-300 dark:text-zinc-600">|</span>
                       <button
                         type="button"
                         onClick={handleClearAgents}
-                        className="text-slate-400 hover:text-slate-700 hover:underline"
+                        className="text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white hover:underline cursor-pointer"
                       >
                         Clear
                       </button>
@@ -354,25 +399,29 @@ export function ShippingSection({
                         type="button"
                         onClick={() => handleToggleAgent(agent)}
                         className={cn(
-                          "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs transition-colors hover:bg-[#E8F1F3]/80",
+                          "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer",
                           isSelected
-                            ? "bg-[#6A80A9]/10 font-semibold text-[#6A80A9] border border-[#6A80A9]/20"
+                            ? "bg-slate-50 dark:bg-white/[0.08] font-semibold text-slate-950 dark:text-white border border-slate-300 dark:border-white/25"
                             : "border border-transparent",
                         )}
                       >
                         <div className="min-w-0 flex-1 pr-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-black truncate">{agent.name}</span>
-                            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
-                              {agent.code}
+                            <span className="font-semibold text-slate-950 dark:text-zinc-100 truncate">
+                              {agent.name}
                             </span>
+                            {agent.code && (
+                              <span className="shrink-0 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-zinc-400 tabular-nums">
+                                {agent.code}
+                              </span>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                          <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
                             <span className="truncate">{agent.contractTier}</span>
                             {agent.email && (
                               <>
                                 <span>•</span>
-                                <span className="truncate font-mono text-[10.5px] text-slate-400">
+                                <span className="truncate font-mono text-[10.5px] text-slate-500 dark:text-zinc-400">
                                   {agent.email}
                                 </span>
                               </>
@@ -383,10 +432,10 @@ export function ShippingSection({
                         {/* Checkbox indicator */}
                         <div
                           className={cn(
-                            "flex size-5 shrink-0 items-center justify-center rounded-md border transition-all",
+                            "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
                             isSelected
-                              ? "border-[#6A80A9] bg-[#6A80A9] text-white shadow-xs"
-                              : "border-slate-300 bg-white",
+                              ? "border-slate-950 dark:border-white bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                              : "border-slate-300 dark:border-white/20 bg-white dark:bg-[#161922]",
                           )}
                         >
                           {isSelected && <Check className="size-3.5 stroke-[2.5]" />}
@@ -397,14 +446,14 @@ export function ShippingSection({
                 </div>
 
                 {/* Dropdown Footer Done Button */}
-                <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between px-1">
-                  <span className="text-[10.5px] text-slate-400">
+                <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between px-1">
+                  <span className="text-[10.5px] text-slate-400 dark:text-zinc-500">
                     Emails will be sent to all selected forwarders
                   </span>
                   <button
                     type="button"
                     onClick={() => setAgentOpen(false)}
-                    className="rounded-lg bg-black px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors"
+                    className="rounded-lg bg-slate-950 dark:bg-white px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 transition-colors tabular-nums cursor-pointer"
                   >
                     Done ({selectedAgents.length})
                   </button>
@@ -416,57 +465,50 @@ export function ShippingSection({
       </div>
 
       {/* FREIGHT RATE PROCUREMENT SECTION & MODE SWITCH */}
-      <div className="mt-8 border-t border-slate-100/90 pt-6">
+      <div className="mt-8 border-t border-slate-100 dark:border-white/[0.06] pt-6">
         <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-zinc-100">
                 Freight Rate Mode
               </span>
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold transition-all",
-                  rateMode === "ASKING_RATE"
-                    ? "bg-[#6A80A9]/15 text-[#374b6e]"
-                    : "bg-[#C7D5BF]/40 text-[#2D3C26]",
-                )}
-              >
+              <span className="inline-flex items-center rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-zinc-300">
                 {rateMode === "ASKING_RATE" ? "Asking Rate Mode" : "Agreed Commercial Rate"}
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
               {rateMode === "ASKING_RATE"
                 ? "Solicit live freight rate quotations directly from the selected forwarder(s)."
                 : "Apply negotiated contractual rate card or specify agreed container freight."}
             </p>
           </div>
 
-          {/* Clean, Premium Segmented Toggle */}
-          <div className="relative z-10 inline-flex items-center rounded-[14px] border border-slate-200/90 bg-slate-100/90 p-1 shadow-inner self-start sm:self-auto">
+          {/* Minimal Segmented Toggle */}
+          <div className="relative z-10 inline-flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] p-1 self-start sm:self-auto">
             <button
               type="button"
               onClick={() => handleRateModeToggle("ASKING_RATE")}
               className={cn(
-                "flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 cursor-pointer select-none",
+                "flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer select-none",
                 rateMode === "ASKING_RATE"
-                  ? "bg-white text-black shadow-xs font-bold ring-1 ring-slate-200/50"
-                  : "text-slate-600 hover:text-black",
+                  ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                  : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100",
               )}
             >
-              <HelpCircle className="size-3.5 text-[#6A80A9]" />
+              <HelpCircle className="size-3.5" />
               <span>Asking Rate</span>
             </button>
             <button
               type="button"
               onClick={() => handleRateModeToggle("AGREED_RATE")}
               className={cn(
-                "flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 cursor-pointer select-none",
+                "flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer select-none",
                 rateMode === "AGREED_RATE"
-                  ? "bg-white text-black shadow-xs font-bold ring-1 ring-slate-200/50"
-                  : "text-slate-600 hover:text-black",
+                  ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                  : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100",
               )}
             >
-              <Receipt className="size-3.5 text-[#2D3C26]" />
+              <Receipt className="size-3.5" />
               <span>Agreed Freight Rate</span>
             </button>
           </div>
@@ -474,37 +516,37 @@ export function ShippingSection({
 
         {/* ASKING RATE MODE VIEW */}
         {rateMode === "ASKING_RATE" && (
-          <div className="relative overflow-hidden rounded-[22px] border border-[#6A80A9]/30 bg-gradient-to-br from-white/95 via-white/85 to-[#E8F1F3]/40 p-5 shadow-[0_12px_35px_rgba(15,23,42,0.03),inset_0_1px_2px_rgba(255,255,255,1)] backdrop-blur-xl animate-in fade-in duration-200">
+          <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-5 shadow-2xs animate-in fade-in duration-200">
             {/* Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100/90 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06] pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-xl bg-[#6A80A9]/15 text-[#6A80A9]">
-                  <MessageSquareQuote className="size-4.5" />
+                <div className="flex size-8 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
+                  <MessageSquareQuote className="size-4" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-950 dark:text-zinc-100">
                     Forwarder Quotation Request
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Direct Rate Inquiry & Space Verification
                   </p>
                 </div>
               </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#6A80A9]/30 bg-[#6A80A9]/10 px-3 py-1 text-xs font-semibold text-[#6A80A9]">
-                <span className="size-1.5 rounded-full bg-[#6A80A9] animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                <span className="size-1.5 rounded-full bg-slate-950 dark:bg-white" />
                 Asking Rate Mode
               </span>
             </div>
 
             {/* Small required message banner */}
-            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-sky-200/80 bg-sky-50/70 p-3.5 text-xs text-sky-900">
-              <Info className="size-4 shrink-0 text-sky-600 mt-0.5" />
+            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] p-3.5 text-xs text-slate-700 dark:text-zinc-300">
+              <Info className="size-4 shrink-0 text-slate-950 dark:text-zinc-100 mt-0.5" />
               <div>
-                <p className="font-semibold text-sky-950">
+                <p className="font-semibold text-slate-950 dark:text-zinc-100">
                   The freight forwarder will be asked to provide the freight rate.
                 </p>
-                <p className="mt-0.5 text-[11.5px] text-sky-800 leading-relaxed">
+                <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-zinc-400 leading-relaxed">
                   Agreed freight rate input fields are hidden. When this booking request is sent, an
                   email will automatically be generated asking the forwarder for their best freight
                   quotation along with schedule and space confirmation.
@@ -513,53 +555,75 @@ export function ShippingSection({
             </div>
 
             {/* Relevant booking inquiry details summary */}
-            <div className="mt-4 rounded-xl border border-slate-200/70 bg-white/80 p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-2.5">
+            <div className="mt-4 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300 mb-2.5">
                 Quotation Requirements Requested in Forwarder Email:
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                <div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5">
-                  <CheckCircle2 className="size-4 text-[#6A80A9] shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] p-2.5">
+                  <CheckCircle2 className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
                   <div>
-                    <span className="font-semibold text-slate-900">Freight Rate</span>
-                    <p className="text-[10.5px] text-slate-500">Per-container ocean freight</p>
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                      Freight Rate
+                    </span>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      Per-container ocean freight
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5">
-                  <CheckCircle2 className="size-4 text-[#6A80A9] shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] p-2.5">
+                  <CheckCircle2 className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
                   <div>
-                    <span className="font-semibold text-slate-900">Currency</span>
-                    <p className="text-[10.5px] text-slate-500">USD, EUR, GBP quotation</p>
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                      Currency
+                    </span>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      USD, EUR, GBP quotation
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5">
-                  <CheckCircle2 className="size-4 text-[#6A80A9] shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] p-2.5">
+                  <CheckCircle2 className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
                   <div>
-                    <span className="font-semibold text-slate-900">Space Availability</span>
-                    <p className="text-[10.5px] text-slate-500">Carrier slot allocation</p>
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                      Space Availability
+                    </span>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      Carrier slot allocation
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5">
-                  <CheckCircle2 className="size-4 text-[#6A80A9] shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] p-2.5">
+                  <CheckCircle2 className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
                   <div>
-                    <span className="font-semibold text-slate-900">ETD & ETA Schedule</span>
-                    <p className="text-[10.5px] text-slate-500">Departure & arrival dates</p>
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                      ETD & ETA Schedule
+                    </span>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      Departure & arrival dates
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5">
-                  <CheckCircle2 className="size-4 text-[#6A80A9] shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] p-2.5">
+                  <CheckCircle2 className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
                   <div>
-                    <span className="font-semibold text-slate-900">Transit Time</span>
-                    <p className="text-[10.5px] text-slate-500">Estimated transit duration</p>
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                      Transit Time
+                    </span>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      Estimated transit duration
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5">
-                  <CheckCircle2 className="size-4 text-[#6A80A9] shrink-0" />
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] p-2.5">
+                  <CheckCircle2 className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
                   <div>
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-slate-950 dark:text-zinc-100">
                       Additional Charges & Validity
                     </span>
-                    <p className="text-[10.5px] text-slate-500">THC, surcharges & validity</p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      THC, surcharges & validity
+                    </p>
                   </div>
                 </div>
               </div>
@@ -571,27 +635,29 @@ export function ShippingSection({
         {rateMode === "AGREED_RATE" && (
           <div className="space-y-4 animate-in fade-in duration-200">
             {matchedRate ? (
-              <div className="relative overflow-hidden rounded-[22px] border border-white/90 bg-gradient-to-br from-white/95 via-white/85 to-[#E8F1F3]/40 p-5 shadow-[0_12px_35px_rgba(15,23,42,0.04),inset_0_1px_2px_rgba(255,255,255,1)] backdrop-blur-xl transition-all duration-300">
+              <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-5 shadow-2xs transition-colors">
                 {/* Top Bar with Status Tag */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="flex size-7 items-center justify-center rounded-lg bg-[#C7D5BF]/40 text-[#2D3C26]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06] pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex size-8 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
                       <Receipt className="size-4" />
                     </div>
                     <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-950 dark:text-zinc-100">
                         Agreed Freight Rate
                       </h3>
-                      <p className="text-[11px] text-slate-400">Commercial Rate Card Agreement</p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Commercial Rate Card Agreement
+                      </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C7D5BF] bg-[#C7D5BF]/30 px-3 py-1 text-xs font-semibold text-[#2D3C26]">
-                      <span className="size-1.5 rounded-full bg-[#2D3C26]" />
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2.5 py-1 text-[11px] font-semibold text-slate-950 dark:text-zinc-100">
+                      <span className="size-1.5 rounded-full bg-slate-950 dark:bg-emerald-400" />
                       Rate matched
                     </span>
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-400 dark:text-zinc-500 tabular-nums">
                       Valid to {matchedRate.validUntil}
                     </span>
                   </div>
@@ -601,38 +667,40 @@ export function ShippingSection({
                 <div className="mt-4 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                   <div>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-extrabold tracking-tight text-black sm:text-4xl">
+                      <span className="text-3xl font-extrabold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-4xl tabular-nums">
                         ${(customRate ?? matchedRate.ratePerContainer).toLocaleString()}
                       </span>
-                      <span className="text-xs font-medium uppercase text-slate-500">
+                      <span className="text-xs font-medium uppercase text-slate-500 dark:text-zinc-400">
                         {currency} / container
                       </span>
                       {quantity > 1 && (
-                        <span className="text-xs font-semibold text-slate-700">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
                           (Total: ${totalCalculatedFreight.toLocaleString()} {currency})
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-xs font-medium text-slate-600">
+                    <p className="mt-1 text-xs font-medium text-slate-600 dark:text-zinc-300">
                       {matchedRate.agentName} • {pol?.name ?? matchedRate.polCode} →{" "}
                       {pod?.name ?? matchedRate.podCode} • {containerSize}
                     </p>
-                    <p className="text-[11px] text-slate-400">Card: {matchedRate.cardName}</p>
+                    <p className="text-[11px] text-slate-400 dark:text-zinc-500">
+                      Card: {matchedRate.cardName}
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
                     {/* Currency selection */}
-                    <div className="flex items-center rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-xs">
+                    <div className="flex items-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] p-1">
                       {["USD", "EUR", "GBP"].map((curr) => (
                         <button
                           key={curr}
                           type="button"
                           onClick={() => onChangeCurrency?.(curr)}
                           className={cn(
-                            "rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors",
+                            "rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer",
                             currency === curr
-                              ? "bg-black text-white"
-                              : "text-slate-600 hover:text-black",
+                              ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                              : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100",
                           )}
                         >
                           {curr}
@@ -643,28 +711,28 @@ export function ShippingSection({
                     <button
                       type="button"
                       onClick={() => setRateDirectoryOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white cursor-pointer"
                     >
-                      <FileSpreadsheet className="size-3.5 text-[#6A80A9]" />
+                      <FileSpreadsheet className="size-3.5 text-slate-700 dark:text-zinc-300" />
                       <span>View Rate Schedule</span>
                     </button>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="rounded-[20px] border border-dashed border-slate-300/80 bg-[#E8F1F3]/25 p-5 transition-all">
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 bg-white dark:bg-[#161922] p-5 transition-colors">
                 <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
                   <div className="flex items-center gap-3">
-                    <div className="flex size-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
                       <AlertCircle className="size-4.5" />
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-slate-800">
+                      <p className="text-xs font-bold text-slate-950 dark:text-zinc-100 tabular-nums">
                         {customRate
                           ? `Agreed Rate: $${customRate} ${currency}/container`
                           : "No active rate card found"}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                         {customRate
                           ? `Custom agreed freight rate applied for ${containerSize} container.`
                           : bookingAgent && pol && pod
@@ -677,8 +745,10 @@ export function ShippingSection({
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Enter Custom Agreed Rate */}
                     {isEditingCustomRate ? (
-                      <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white p-1 shadow-xs">
-                        <span className="pl-2 text-xs font-bold text-slate-500">$</span>
+                      <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#111318] p-1">
+                        <span className="pl-2 text-xs font-bold text-slate-500 dark:text-zinc-400">
+                          $
+                        </span>
                         <input
                           type="number"
                           placeholder="Rate"
@@ -690,19 +760,19 @@ export function ShippingSection({
                               handleApplyCustomRate();
                             }
                           }}
-                          className="w-20 rounded-lg px-2 py-1 text-xs font-semibold text-black focus:outline-none"
+                          className="w-20 rounded-md bg-white dark:bg-[#161922] px-2 py-1 text-xs font-semibold text-slate-950 dark:text-zinc-100 focus:outline-none tabular-nums"
                         />
                         <button
                           type="button"
                           onClick={handleApplyCustomRate}
-                          className="rounded-lg bg-black px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800"
+                          className="rounded-md bg-slate-950 dark:bg-white px-2.5 py-1 text-[11px] font-bold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 cursor-pointer"
                         >
                           Set
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsEditingCustomRate(false)}
-                          className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-black"
+                          className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -711,7 +781,7 @@ export function ShippingSection({
                       <button
                         type="button"
                         onClick={() => setIsEditingCustomRate(true)}
-                        className="rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-50"
+                        className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white cursor-pointer"
                       >
                         {customRate ? "Edit Rate" : "Enter Agreed Rate"}
                       </button>
@@ -720,7 +790,7 @@ export function ShippingSection({
                     <button
                       type="button"
                       onClick={() => setRateDirectoryOpen(true)}
-                      className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-sm transition-all hover:bg-slate-50"
+                      className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-3.5 py-2 text-xs font-semibold text-slate-950 dark:text-zinc-100 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
                     >
                       Review Rate Cards
                     </button>
@@ -735,37 +805,53 @@ export function ShippingSection({
       {/* RATE CARDS MODAL / DIRECTORY VIEWER */}
       {rateDirectoryOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setRateDirectoryOpen(false);
           }}
         >
-          <div className="glass-card-strong w-full max-w-2xl max-h-[90vh] rounded-t-[28px] rounded-b-none sm:rounded-[24px] border-t sm:border border-white/95 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-240 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none overflow-y-auto">
+          <div
+            ref={rateBackdropRef}
+            className="fixed inset-0 bg-black/50 dark:bg-black/75 animate-modal-backdrop"
+            onClick={() => setRateDirectoryOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            ref={setRateSheetRef}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] rounded-t-[28px] rounded-b-none sm:rounded-2xl border-t sm:border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] px-5 pt-2 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] animate-sheet-mobile sm:animate-modal-card outline-none overflow-y-auto overscroll-y-contain"
+          >
             {/* Mobile Tactile Drag Handle */}
             <div
+              ref={setRateHandleRef}
               data-swipe-handle="true"
-              className="mx-auto -mt-2 mb-3 flex h-6 w-full max-w-[140px] cursor-grab touch-none items-center justify-center sm:hidden select-none"
+              className="group mx-auto mb-1.5 flex h-8 w-full cursor-grab touch-none items-center justify-center pt-1.5 pb-1 sm:hidden active:cursor-grabbing select-none"
               aria-label="Drag down to dismiss"
             >
-              <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+              <div className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-zinc-600 transition-[width,background-color] duration-150 group-hover:bg-slate-400 group-active:w-14" />
             </div>
 
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div
+              data-sheet-header="true"
+              className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.06] pb-4"
+            >
               <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-lg bg-[#6A80A9]/10 text-[#6A80A9]">
+                <div className="flex size-8 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
                   <Receipt className="size-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-black">Active Monthly Rate Cards</h3>
-                  <p className="text-xs text-slate-500">
-                    Approved contracts for Nashmia Industries Q3 freight procurement
+                  <h3 className="text-base font-bold text-slate-950 dark:text-zinc-100">
+                    Active Monthly Rate Cards
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Approved contracts for Nashmia Industries freight procurement
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setRateDirectoryOpen(false)}
-                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-black"
+                className="rounded-lg p-1.5 text-slate-400 dark:text-zinc-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
               >
                 <X className="size-4.5" />
               </button>
@@ -776,10 +862,12 @@ export function ShippingSection({
                 ? availableRateCards.filter((r) => r.status !== "Inactive")
                 : RATE_CARDS
               ).length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center">
-                  <Receipt className="mx-auto size-8 text-slate-300 mb-2" />
-                  <p className="text-xs font-semibold text-slate-700">No Rate Cards Configured</p>
-                  <p className="text-[11px] text-slate-400 mt-1 max-w-sm mx-auto">
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] p-8 text-center">
+                  <Receipt className="mx-auto size-8 text-slate-300 dark:text-zinc-600 mb-2" />
+                  <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
+                    No Rate Cards Configured
+                  </p>
+                  <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-1 max-w-sm mx-auto">
                     Live rates will be quoted directly by selected forwarders upon booking
                     submission.
                   </p>
@@ -829,31 +917,36 @@ export function ShippingSection({
                         );
                       }}
                       className={cn(
-                        "flex items-center justify-between rounded-xl border p-3 text-xs transition-colors cursor-pointer",
+                        "flex items-center justify-between rounded-xl border p-3.5 text-xs transition-colors cursor-pointer",
                         isMatched
-                          ? "border-[#6A80A9] bg-[#6A80A9]/10 font-semibold"
-                          : "border-slate-200/80 bg-white/70 hover:bg-slate-50 hover:border-slate-300",
+                          ? "border-slate-950 dark:border-white bg-slate-50/70 dark:bg-white/[0.08] ring-1 ring-slate-950 dark:ring-white/60 font-semibold"
+                          : "border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:border-slate-300 dark:hover:border-white/25",
                       )}
                     >
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-black">{fwdName}</span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-medium">
+                          <span className="font-bold text-slate-950 dark:text-zinc-100">
+                            {fwdName}
+                          </span>
+                          <span className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-zinc-300 font-medium tabular-nums">
                             {cSize}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500">
-                          Pickup: <strong className="text-slate-700">{pickupLoc}</strong>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Pickup:{" "}
+                          <strong className="text-slate-700 dark:text-zinc-200">{pickupLoc}</strong>
                         </p>
                       </div>
 
                       <div className="text-right">
-                        <span className="text-sm font-bold text-black font-mono">
+                        <span className="text-sm font-bold text-slate-950 dark:text-zinc-100 tabular-nums">
                           {cardCurr === "USD" ? "$" : `${cardCurr} `}
                           {rateVal.toLocaleString()}
                         </span>
                         {validDate && (
-                          <p className="text-[10px] text-slate-400">Valid to {validDate}</p>
+                          <p className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                            Valid to {validDate}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -862,11 +955,11 @@ export function ShippingSection({
               )}
             </div>
 
-            <div className="mt-6 flex justify-end">
+            <div className="mt-6 flex justify-end border-t border-slate-100 dark:border-white/[0.06] pt-4">
               <button
                 type="button"
                 onClick={() => setRateDirectoryOpen(false)}
-                className="rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                className="rounded-lg bg-slate-950 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-slate-950 transition-colors hover:bg-slate-800 dark:hover:bg-zinc-200 cursor-pointer"
               >
                 Close Rate Cards
               </button>

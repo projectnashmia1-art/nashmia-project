@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
@@ -34,9 +34,11 @@ import type { EmailType, ComposeEmailFormValues, EmailMessageRecord } from "@/ty
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { sendEmailThroughBackend } from "@/lib/email-services";
+import { validateOutboundBookingEmail } from "@/lib/booking-email-filter";
 import { extractMovementNumber } from "@/lib/movement-lifecycle";
 import { showPillToast } from "@/lib/pill-toast";
 import { EmailSendingProcessModal, type ForwarderSendingItem } from "./EmailSendingProcessModal";
+import { useVerticalSwipeGesture } from "@/hooks/use-vertical-swipe-gesture";
 
 interface RecipientItem {
   id: string;
@@ -64,11 +66,11 @@ interface ComposeEmailModalProps {
 
 const AVATAR_BG_COLORS = [
   "from-amber-400 to-orange-500",
-  "from-emerald-400 to-teal-600",
+  "from-slate-800 to-slate-950",
   "from-blue-400 to-indigo-600",
   "from-purple-400 to-pink-600",
   "from-rose-400 to-red-500",
-  "from-cyan-400 to-blue-500",
+  "from-slate-700 to-slate-900",
 ];
 
 function getInitials(name: string): string {
@@ -89,7 +91,12 @@ function getFileType(fileName: string): "pptx" | "docx" | "xlsx" | "pdf" | "othe
   return "other";
 }
 
-export function ComposeEmailModal({
+export function ComposeEmailModal(props: ComposeEmailModalProps) {
+  if (!props.isOpen) return null;
+  return <ComposeEmailModalInner {...props} />;
+}
+
+function ComposeEmailModalInner({
   isOpen,
   onClose,
   initialDraft,
@@ -129,19 +136,23 @@ export function ComposeEmailModal({
     return getInitials(senderDisplayName);
   }, [senderDisplayName]);
 
+  const [bookingId, setBookingId] = useState<string>(
+    initialDraft?.bookingId || defaultBookingId || "",
+  );
+
+  // Sync default booking once bookings finish loading if none explicitly selected yet
+  useEffect(() => {
+    if (!bookingId && !initialDraft?.bookingId && !defaultBookingId && bookings.length > 0) {
+      setBookingId(bookings[0].id);
+    }
+  }, [bookingId, initialDraft?.bookingId, defaultBookingId, bookings]);
+
   // Find linked booking
   const activeBooking = useMemo(() => {
-    if (!defaultBookingId && !initialDraft?.bookingId) {
-      if (bookings.length > 0) return bookings[0];
-      return null;
-    }
-    const targetId = defaultBookingId || initialDraft?.bookingId;
-    return (
-      bookings.find((b) => b.id === targetId || b.movementNumber === targetId) ||
-      bookings[0] ||
-      null
-    );
-  }, [defaultBookingId, initialDraft?.bookingId, bookings]);
+    const targetId = bookingId || defaultBookingId || initialDraft?.bookingId;
+    if (!targetId) return bookings[0] || null;
+    return bookings.find((b) => b.id === targetId || b.movementNumber === targetId) || null;
+  }, [bookingId, defaultBookingId, initialDraft?.bookingId, bookings]);
 
   // Recipients list with interactive chips
   const [recipients, setRecipients] = useState<RecipientItem[]>(() => {
@@ -212,7 +223,7 @@ export function ComposeEmailModal({
     return `Dear Forwarding Partner,\n\nPlease review our upcoming export shipment requirement and provide your most competitive ocean freight rates along with vessel schedule, transit duration, and container free days.\n\nBest regards,\n${senderDisplayName}\nNashmia Global Logistics`;
   });
 
-  // Real & Dynamic Attachments
+  // Attachments (only real draft attachments or user-uploaded files)
   const [attachments, setAttachments] = useState<AttachmentItem[]>(() => {
     if (initialDraft?.attachments && initialDraft.attachments.length > 0) {
       return initialDraft.attachments.map((att, i) => ({
@@ -222,30 +233,38 @@ export function ComposeEmailModal({
         type: getFileType(att.name),
       }));
     }
-    const mov = activeBooking?.movementNumber || activeBooking?.reference || "Shipment";
-    return [
-      { id: "att-1", name: `${mov}_Specification.docx`, size: "1.2 MB", type: "docx" },
-      { id: "att-2", name: `${mov}_Rate_Schedule.xlsx`, size: "340 KB", type: "xlsx" },
-      { id: "att-3", name: `${mov}_Cargo_Manifest.pdf`, size: "2.4 MB", type: "pdf" },
-    ];
+    return [];
   });
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [scheduleDate, setScheduleDate] = useState("");
-  const [bookingId, setBookingId] = useState<string>(
-    initialDraft?.bookingId || defaultBookingId || "",
-  );
   const [emailType, setEmailType] = useState<EmailType>(
-    initialDraft?.emailType || "BOOKING_REQUEST",
+    initialDraft?.emailType &&
+      initialDraft.emailType !== "GENERAL" &&
+      initialDraft.emailType !== "SYSTEM"
+      ? initialDraft.emailType
+      : "BOOKING_REQUEST",
   );
 
   const queryClient = useQueryClient();
   const [isProcessModalOpen, setIsProcessModalOpen] = useState(false);
   const [processItems, setProcessItems] = useState<ForwarderSendingItem[]>([]);
-  const [movementRef, setMovementRef] = useState<string>("NASH-BK-2026-7023");
+  const [movementRef, setMovementRef] = useState<string>("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleSelectBookingChange = (nextBookingId: string) => {
+    setBookingId(nextBookingId);
+    const picked = bookings.find((b) => b.id === nextBookingId);
+    if (!picked) return;
+    const mov = picked.movementNumber || picked.reference || "";
+    const pol = picked.polCode || picked.polName || "Origin";
+    const pod = picked.podCode || picked.podName || "Destination";
+    if (!initialDraft?.subject && !defaultSubject && mov) {
+      setSubject(`Freight Quotation Request: ${mov} | ${pol} → ${pod}`);
+    }
+  };
 
   // Grouped all contacts from real data
   const allContacts = useMemo(() => {
@@ -360,19 +379,41 @@ export function ComposeEmailModal({
     }
 
     // Resolve Movement / Booking Reference
-    let movementReference = "NASH-BK-2026-7023";
+    let movementReference = "";
     if (activeBooking) {
       movementReference =
         activeBooking.movementNumber ||
         activeBooking.bookingReference ||
         activeBooking.reference ||
-        "NASH-BK-2026-7023";
-    } else {
+        "";
+    }
+    if (!movementReference) {
       const extracted = extractMovementNumber(subject) || extractMovementNumber(body);
       if (extracted) movementReference = extracted;
     }
 
-    setMovementRef(movementReference);
+    const validation = validateOutboundBookingEmail({
+      toEmail: recipients.map((r) => r.email).join(", "),
+      subject,
+      body,
+      emailType,
+      bookingId: activeBooking?.id || bookingId || null,
+      movementNumber: movementReference || null,
+      threadId: initialDraft?.threadId || null,
+      gmailThreadId: initialDraft?.gmailThreadId || null,
+      threadHasBooking: Boolean(initialDraft?.bookingId),
+    });
+
+    if (!validation.valid) {
+      showPillToast.error(
+        validation.reason ||
+          "Only booking-related emails can be sent. Please select a Booking/Movement or enter booking details.",
+        "Booking Email Required",
+      );
+      return;
+    }
+
+    setMovementRef(movementReference || validation.extractedReference || "Booking Email");
 
     const targets: ForwarderSendingItem[] = recipients.map((r, idx) => ({
       id:
@@ -402,7 +443,7 @@ export function ComposeEmailModal({
         bookingId: activeBooking?.id || bookingId || null,
         emailType,
         attachments: attachments.map((a) => ({ name: a.name, size: a.size })),
-        movementNumber: movementRef,
+        movementNumber: movementRef === "Booking Email" ? undefined : movementRef || undefined,
         forwarderId: item.id.startsWith("target-") ? undefined : item.id,
       };
 
@@ -428,6 +469,23 @@ export function ComposeEmailModal({
   };
 
   const handleSaveDraft = async () => {
+    const validation = validateOutboundBookingEmail({
+      toEmail: recipients.map((r) => r.email).join(", "),
+      subject,
+      body,
+      emailType,
+      bookingId: activeBooking?.id || bookingId || null,
+      movementNumber: activeBooking?.movementNumber || activeBooking?.reference || null,
+    });
+
+    if (!validation.valid) {
+      showPillToast.error(
+        validation.reason || "Only booking-related drafts can be saved.",
+        "Booking Email Required",
+      );
+      return;
+    }
+
     const values: ComposeEmailFormValues = {
       fromEmail,
       toEmail: recipients.map((r) => r.email).join(", "),
@@ -437,6 +495,11 @@ export function ComposeEmailModal({
       subject: subject || "Draft: (No Subject)",
       body,
       bookingId: activeBooking?.id || bookingId || null,
+      movementNumber:
+        activeBooking?.movementNumber ||
+        activeBooking?.reference ||
+        validation.extractedReference ||
+        null,
       emailType,
       attachments: attachments.map((a) => ({ name: a.name, size: a.size })),
     };
@@ -471,6 +534,41 @@ export function ComposeEmailModal({
     };
   }, [isOpen]);
 
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const handleDragProgress = useCallback((progress: number) => {
+    const el = backdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
+  const { setElementRef, setHandleRef } = useVerticalSwipeGesture<HTMLDivElement>({
+    onDismiss: onClose,
+    enabled: isMobileViewport && isOpen && !isMaximized && !isProcessModalOpen,
+    onDragProgress: handleDragProgress,
+  });
+
   if (!isOpen) return null;
   if (typeof document === "undefined") return null;
 
@@ -483,44 +581,50 @@ export function ComposeEmailModal({
     >
       {/* Background Overlay */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-all duration-200 ease-out animate-in fade-in"
+        ref={backdropRef}
+        className="fixed inset-0 bg-slate-900/55 dark:bg-black/75 animate-modal-backdrop"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Main Compose Card Modal - Uploaded Design 1:1 */}
       <div
+        ref={setElementRef}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative z-10 flex flex-col bg-white text-slate-900 shadow-2xl transition-all duration-200 antialiased outline-none",
+          "relative z-10 flex flex-col bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100 shadow-2xl transition-shadow antialiased overscroll-y-contain outline-none",
           isMaximized
             ? "w-full h-full max-w-none max-h-none rounded-none p-5 sm:p-8"
-            : "w-full sm:max-w-[620px] max-h-[92vh] rounded-t-[28px] rounded-b-none sm:rounded-[28px] border-t sm:border border-slate-200/90 p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7 animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-240 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden",
+            : "w-full sm:max-w-[620px] max-h-[92dvh] sm:max-h-[92vh] rounded-t-[28px] rounded-b-none sm:rounded-[28px] border-t sm:border border-slate-200/90 dark:border-white/10 px-5 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7 animate-sheet-mobile sm:animate-modal-card overflow-hidden",
         )}
       >
         {/* Mobile Tactile Drag Handle */}
         {!isMaximized && (
           <div
+            ref={setHandleRef}
             data-swipe-handle="true"
-            className="mx-auto -mt-2 mb-2 flex h-6 w-full max-w-[140px] cursor-grab touch-none items-center justify-center sm:hidden select-none shrink-0"
+            className="group mx-auto mb-1 flex h-8 w-full cursor-grab touch-none items-center justify-center pt-1.5 pb-1 sm:hidden active:cursor-grabbing select-none shrink-0"
             aria-label="Drag down to dismiss"
           >
-            <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+            <div className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-zinc-600 transition-[width,background-color] duration-150 group-hover:bg-slate-400 group-active:w-14" />
           </div>
         )}
 
         {/* 1. Header Bar: Icon + "Compose email" + Maximize & Close */}
-        <div className="flex items-center justify-between pb-3.5">
-          <div className="flex items-center gap-2 text-slate-800 font-semibold text-[15px]">
-            <Mail className="size-4.5 text-slate-700 stroke-[1.8]" />
-            <span>Compose email</span>
+        <div data-sheet-header="true" className="flex items-center justify-between pb-3.5">
+          <div className="flex items-center gap-2 text-slate-800 dark:text-white font-semibold text-[15px]">
+            <Mail className="size-4.5 text-slate-700 dark:text-zinc-300 stroke-[1.8]" />
+            <span>Compose Booking Email</span>
+            <span className="text-[10.5px] font-semibold text-slate-900 dark:text-zinc-200 bg-slate-900/10 dark:bg-white/10 px-2 py-0.5 rounded-md">
+              Booking Only
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 text-slate-400">
+          <div className="flex items-center gap-2 text-slate-400 dark:text-zinc-400">
             <button
               type="button"
               onClick={() => setIsMaximized(!isMaximized)}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-white transition-colors p-1 cursor-pointer"
               title={isMaximized ? "Restore Size" : "Expand"}
             >
               {isMaximized ? (
@@ -532,7 +636,7 @@ export function ComposeEmailModal({
             <button
               type="button"
               onClick={onClose}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-white transition-colors p-1 cursor-pointer"
               title="Close"
             >
               <X className="size-4 stroke-[1.8]" />
@@ -542,7 +646,7 @@ export function ComposeEmailModal({
 
         {/* 2. From Row */}
         <div className="flex items-center gap-3 py-1.5 text-xs">
-          <span className="text-slate-400 font-normal w-10 shrink-0">From</span>
+          <span className="text-slate-400 dark:text-zinc-400 font-normal w-10 shrink-0">From</span>
           <div className="flex items-center gap-2 min-w-0">
             <div className="size-6.5 rounded-full bg-gradient-to-tr from-sky-400 via-indigo-500 to-purple-600 text-white font-bold text-[11px] grid place-items-center shrink-0 shadow-2xs overflow-hidden">
               {gmailAvatar ? (
@@ -551,7 +655,7 @@ export function ComposeEmailModal({
                 senderInitials
               )}
             </div>
-            <span className="text-[13.5px] font-semibold text-slate-900 truncate">
+            <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
               {senderDisplayName}
             </span>
             {/* Blue Verified Checkmark Badge */}
@@ -566,13 +670,15 @@ export function ComposeEmailModal({
 
         {/* 3. To Row: Recipient Pills + Add CC / BCC */}
         <div className="flex items-start gap-3 py-2 text-xs relative">
-          <span className="text-slate-400 font-normal w-10 shrink-0 mt-1.5">To</span>
+          <span className="text-slate-400 dark:text-zinc-400 font-normal w-10 shrink-0 mt-1.5">
+            To
+          </span>
 
           <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
             {recipients.map((rec) => (
               <div
                 key={rec.id}
-                className="inline-flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/80 border border-slate-200/60 rounded-full pl-1 pr-2.5 py-0.5 text-[12px] text-slate-800 font-medium transition-colors group"
+                className="inline-flex items-center gap-1.5 bg-slate-100/90 dark:bg-[#161922] hover:bg-slate-200/80 dark:hover:bg-white/[0.08] border border-slate-200/60 dark:border-white/10 rounded-full pl-1 pr-2.5 py-0.5 text-[12px] text-slate-800 dark:text-zinc-200 font-medium transition-colors group"
               >
                 <div
                   className={cn(
@@ -586,7 +692,7 @@ export function ComposeEmailModal({
                 <button
                   type="button"
                   onClick={() => handleRemoveRecipient(rec.id)}
-                  className="text-slate-400 hover:text-slate-700 p-0.5 rounded-full cursor-pointer transition-colors"
+                  className="text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-white p-0.5 rounded-full cursor-pointer transition-colors"
                   title="Remove"
                 >
                   <X className="size-3" />
@@ -615,12 +721,12 @@ export function ComposeEmailModal({
                     }
                   }}
                   placeholder="Type name or email..."
-                  className="text-[12px] bg-white border border-[#0FA3B1] rounded-full px-2.5 py-0.5 focus:outline-none w-full"
+                  className="text-[12px] bg-white dark:bg-[#161922] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 border border-slate-900 dark:border-white/30 rounded-full px-2.5 py-0.5 focus:outline-none w-full"
                 />
 
                 {/* Dropdown Suggestions */}
                 {showContactDropdown && (
-                  <div className="absolute top-full left-0 mt-1 w-64 max-h-48 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-xl z-30 p-1 space-y-0.5">
+                  <div className="absolute top-full left-0 mt-1 w-64 max-h-48 overflow-y-auto bg-white dark:bg-[#14171F] rounded-xl border border-slate-200 dark:border-white/15 shadow-xl z-30 p-1 space-y-0.5">
                     {allContacts
                       .filter(
                         (c) =>
@@ -633,7 +739,7 @@ export function ComposeEmailModal({
                           key={c.id}
                           type="button"
                           onClick={() => handleAddRecipient(c)}
-                          className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg flex items-center gap-2 text-xs cursor-pointer transition"
+                          className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-lg flex items-center gap-2 text-xs cursor-pointer transition"
                         >
                           <div
                             className={cn(
@@ -644,10 +750,12 @@ export function ComposeEmailModal({
                             {getInitials(c.name)}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 truncate text-[12px]">
+                            <div className="font-semibold text-slate-900 dark:text-zinc-100 truncate text-[12px]">
                               {c.name}
                             </div>
-                            <div className="text-[10.5px] text-slate-400 truncate">{c.email}</div>
+                            <div className="text-[10.5px] text-slate-400 dark:text-zinc-400 truncate">
+                              {c.email}
+                            </div>
                           </div>
                         </button>
                       ))}
@@ -655,7 +763,7 @@ export function ComposeEmailModal({
                       <button
                         type="button"
                         onClick={handleCreateCustomRecipient}
-                        className="w-full text-left px-2.5 py-1.5 bg-[#0FA3B1]/10 text-[#0FA3B1] hover:bg-[#0FA3B1]/20 rounded-lg text-xs font-semibold cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-white hover:bg-slate-900/15 dark:hover:bg-white/15 rounded-lg text-xs font-semibold cursor-pointer"
                       >
                         Add &quot;{recipientInput}&quot;
                       </button>
@@ -670,7 +778,7 @@ export function ComposeEmailModal({
                   setIsAddingRecipient(true);
                   setShowContactDropdown(true);
                 }}
-                className="inline-flex items-center gap-1 text-[11.5px] text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-200 rounded-full px-2 py-0.5 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11.5px] text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-white bg-slate-50 dark:bg-[#161922] hover:bg-slate-100 dark:hover:bg-white/[0.08] border border-dashed border-slate-200 dark:border-white/15 rounded-full px-2 py-0.5 transition-colors cursor-pointer"
               >
                 <Plus className="size-3" />
                 <span>Add</span>
@@ -682,7 +790,7 @@ export function ComposeEmailModal({
           <button
             type="button"
             onClick={() => setShowCcBcc(!showCcBcc)}
-            className="text-[12px] text-slate-400 hover:text-slate-600 font-medium cursor-pointer ml-auto shrink-0 select-none"
+            className="text-[12px] text-slate-400 dark:text-zinc-400 hover:text-slate-600 dark:hover:text-zinc-200 font-medium cursor-pointer ml-auto shrink-0 select-none"
           >
             {showCcBcc ? "Hide CC / BCC" : "Add CC / BCC"}
           </button>
@@ -692,30 +800,81 @@ export function ComposeEmailModal({
         {showCcBcc && (
           <div className="space-y-2 py-1 text-xs animate-in fade-in duration-150">
             <div className="flex items-center gap-3">
-              <span className="text-slate-400 font-normal w-10 shrink-0">CC</span>
+              <span className="text-slate-400 dark:text-zinc-400 font-normal w-10 shrink-0">
+                CC
+              </span>
               <input
                 type="text"
                 value={cc}
                 onChange={(e) => setCc(e.target.value)}
                 placeholder="CC recipients (comma separated)"
-                className="flex-1 text-[12px] text-slate-800 bg-slate-50/50 border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-slate-400"
+                className="flex-1 text-[12px] text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-slate-50/50 dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1 focus:outline-none focus:border-slate-400 dark:focus:border-white/30"
               />
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-slate-400 font-normal w-10 shrink-0">BCC</span>
+              <span className="text-slate-400 dark:text-zinc-400 font-normal w-10 shrink-0">
+                BCC
+              </span>
               <input
                 type="text"
                 value={bcc}
                 onChange={(e) => setBcc(e.target.value)}
                 placeholder="BCC recipients (comma separated)"
-                className="flex-1 text-[12px] text-slate-800 bg-slate-50/50 border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-slate-400"
+                className="flex-1 text-[12px] text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-slate-50/50 dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1 focus:outline-none focus:border-slate-400 dark:focus:border-white/30"
               />
             </div>
           </div>
         )}
 
+        {/* Booking Context Selector Row (Booking Emails Only) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 py-2 text-xs">
+          <div className="flex flex-col gap-1">
+            <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+              Linked Booking / Movement
+            </label>
+            <select
+              value={activeBooking?.id || bookingId}
+              onChange={(e) => handleSelectBookingChange(e.target.value)}
+              className="w-full text-[12px] font-medium text-slate-800 dark:text-zinc-100 bg-slate-50 dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-slate-900 dark:focus:border-white/30"
+            >
+              <option value="" className="dark:bg-[#161922] dark:text-zinc-100">
+                {bookings.length > 0
+                  ? "Select a booking / movement..."
+                  : "No active bookings (include ref in subject)"}
+              </option>
+              {bookings.map((b) => (
+                <option key={b.id} value={b.id} className="dark:bg-[#161922] dark:text-zinc-100">
+                  {b.movementNumber || b.reference}
+                  {b.polCode || b.podCode ? ` (${b.polCode || "?"} → ${b.podCode || "?"})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+              Booking Email Type
+            </label>
+            <select
+              value={emailType}
+              onChange={(e) => setEmailType(e.target.value as EmailType)}
+              className="w-full text-[12px] font-medium text-slate-800 dark:text-zinc-100 bg-slate-50 dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-slate-900 dark:focus:border-white/30"
+            >
+              <option value="BOOKING_REQUEST" className="dark:bg-[#161922] dark:text-zinc-100">
+                Booking Request / Quotation
+              </option>
+              <option value="BOOKING_UPDATE" className="dark:bg-[#161922] dark:text-zinc-100">
+                Booking Update / Cut-Off Notice
+              </option>
+              <option value="BOOKING_CONFIRMATION" className="dark:bg-[#161922] dark:text-zinc-100">
+                Booking Confirmation
+              </option>
+            </select>
+          </div>
+        </div>
+
         {/* Divider */}
-        <div className="border-b border-slate-100 my-3" />
+        <div className="border-b border-slate-100 dark:border-white/10 my-2.5" />
 
         {/* 4. Subject & Body Content Area */}
         <div className="flex-1 overflow-y-auto space-y-2 min-h-[200px] max-h-[380px] pr-1">
@@ -725,7 +884,7 @@ export function ComposeEmailModal({
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Freight Quotation Request"
-            className="w-full text-[16.5px] font-bold text-slate-950 placeholder:text-slate-400 focus:outline-none bg-transparent tracking-tight py-0.5 leading-snug"
+            className="w-full text-[16.5px] font-bold text-slate-950 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none bg-transparent tracking-tight py-0.5 leading-snug"
           />
 
           {/* Email Body - Clean Reading Typography */}
@@ -734,15 +893,17 @@ export function ComposeEmailModal({
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Write your email message..."
-            className="w-full text-[13.5px] text-slate-700 leading-relaxed placeholder:text-slate-400 focus:outline-none resize-none bg-transparent py-1.5 min-h-[140px]"
+            className="w-full text-[13.5px] text-slate-700 dark:text-zinc-300 leading-relaxed placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none resize-none bg-transparent py-1.5 min-h-[140px]"
           />
         </div>
 
         {/* 5. Attachment Section: Header + 3 File Cards (PowerPoint, Word, Excel) */}
-        <div className="pt-3 border-t border-slate-100">
+        <div className="pt-3 border-t border-slate-100 dark:border-white/10">
           <div className="flex items-center gap-2 pb-2.5">
-            <span className="font-bold text-[12.5px] text-slate-900">Attachment</span>
-            <span className="text-[11px] text-slate-500 flex items-center gap-1">
+            <span className="font-bold text-[12.5px] text-slate-900 dark:text-white">
+              Attachment
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
               Verified Documents
               <span className="inline-grid place-items-center size-3.5 rounded-full bg-[#10B981] text-white">
                 <Check className="size-2.5 stroke-[3]" />
@@ -756,7 +917,7 @@ export function ComposeEmailModal({
               return (
                 <div
                   key={att.id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-100/70 transition-colors shadow-2xs group"
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] hover:bg-slate-100/70 dark:hover:bg-white/[0.06] transition-colors shadow-2xs group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {/* Brand File Type Icons */}
@@ -779,10 +940,10 @@ export function ComposeEmailModal({
                     )}
 
                     <div className="min-w-0">
-                      <div className="text-[12px] font-semibold text-slate-900 truncate leading-tight">
+                      <div className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100 truncate leading-tight">
                         {att.name}
                       </div>
-                      <div className="text-[10.5px] text-slate-400 leading-tight mt-0.5">
+                      <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 leading-tight mt-0.5">
                         {att.size}
                       </div>
                     </div>
@@ -791,7 +952,7 @@ export function ComposeEmailModal({
                   <button
                     type="button"
                     onClick={() => handleRemoveAttachment(att.id)}
-                    className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-700 transition-opacity p-1 cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-white transition-opacity p-1 cursor-pointer"
                     title="Remove file"
                   >
                     <X className="size-3" />
@@ -814,7 +975,7 @@ export function ComposeEmailModal({
         {/* 6. Bottom Action Footer Bar */}
         <div className="flex items-center justify-between pt-4 mt-2">
           {/* Left Action Icons: More, Link/Attach, Folder, Trash */}
-          <div className="flex items-center gap-3 text-slate-400">
+          <div className="flex items-center gap-3 text-slate-400 dark:text-zinc-400">
             <button
               type="button"
               onClick={() => {
@@ -826,7 +987,7 @@ export function ComposeEmailModal({
                 );
                 showPillToast.success("Email content polished with AI assistance.", "AI Polish");
               }}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-white transition-colors p-1 cursor-pointer"
               title="More options & AI Polish"
             >
               <MoreHorizontal className="size-4.5 stroke-[1.8]" />
@@ -835,7 +996,7 @@ export function ComposeEmailModal({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-white transition-colors p-1 cursor-pointer"
               title="Attach File / Link"
             >
               <Link2 className="size-4.5 stroke-[1.8]" />
@@ -844,7 +1005,7 @@ export function ComposeEmailModal({
             <button
               type="button"
               onClick={handleSaveDraft}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-white transition-colors p-1 cursor-pointer"
               title="Save as Draft / Folder"
             >
               <Folder className="size-4.5 stroke-[1.8]" />
@@ -858,7 +1019,7 @@ export function ComposeEmailModal({
                 setRecipients([]);
                 showPillToast.info("Cleared email draft.", "Draft Cleared");
               }}
-              className="hover:text-rose-500 transition-colors p-1 cursor-pointer"
+              className="hover:text-rose-500 dark:hover:text-rose-400 transition-colors p-1 cursor-pointer"
               title="Discard / Trash"
             >
               <Trash2 className="size-4.5 stroke-[1.8]" />
@@ -871,30 +1032,30 @@ export function ComposeEmailModal({
             <button
               type="button"
               onClick={() => setIsScheduleOpen(!isScheduleOpen)}
-              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold px-3.5 py-2 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
             >
-              <Calendar className="size-3.5 text-slate-500 stroke-[1.8]" />
+              <Calendar className="size-3.5 text-slate-500 dark:text-zinc-400 stroke-[1.8]" />
               <span>Schedule</span>
             </button>
 
             {/* Schedule Popup Dropdown */}
             {isScheduleOpen && (
-              <div className="absolute bottom-full right-24 mb-2 w-64 bg-white border border-slate-200 rounded-xl p-3 shadow-xl z-30 space-y-2 text-xs animate-in fade-in">
-                <div className="font-semibold text-slate-900 flex items-center gap-1">
-                  <Clock className="size-3.5 text-[#0FA3B1]" />
+              <div className="absolute bottom-full right-24 mb-2 w-64 bg-white dark:bg-[#14171F] border border-slate-200 dark:border-white/15 rounded-xl p-3 shadow-xl z-30 space-y-2 text-xs animate-in fade-in">
+                <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
+                  <Clock className="size-3.5 text-slate-900 dark:text-white" />
                   Schedule Delivery
                 </div>
                 <input
                   type="datetime-local"
                   value={scheduleDate}
                   onChange={(e) => setScheduleDate(e.target.value)}
-                  className="w-full text-xs border border-slate-200 rounded-lg p-1.5 focus:outline-none"
+                  className="w-full text-xs bg-white dark:bg-[#161922] text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-white/10 rounded-lg p-1.5 focus:outline-none dark:[color-scheme:dark]"
                 />
                 <div className="flex justify-end gap-1.5 pt-1">
                   <button
                     type="button"
                     onClick={() => setIsScheduleOpen(false)}
-                    className="px-2 py-1 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    className="px-2 py-1 text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-lg cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -908,7 +1069,7 @@ export function ComposeEmailModal({
                       );
                       void handleSend();
                     }}
-                    className="px-2.5 py-1 bg-[#0FA3B1] text-white font-bold rounded-lg cursor-pointer hover:bg-[#0D919E]"
+                    className="px-2.5 py-1 bg-slate-950 dark:bg-white text-white dark:text-slate-950 font-bold rounded-lg cursor-pointer hover:bg-slate-800 dark:hover:bg-zinc-200"
                   >
                     Set Schedule
                   </button>
@@ -922,7 +1083,7 @@ export function ComposeEmailModal({
               onClick={handleSend}
               disabled={sendMutation.isPending || isProcessModalOpen}
               className={cn(
-                "bg-[#0F172A] hover:bg-black text-white text-xs font-bold px-4.5 py-2 rounded-xl flex items-center gap-2 cursor-pointer shadow-sm active:scale-95 transition-all",
+                "bg-[#0F172A] dark:bg-white hover:bg-black dark:hover:bg-zinc-200 text-white dark:text-slate-950 text-xs font-bold px-4.5 py-2 rounded-xl flex items-center gap-2 cursor-pointer shadow-sm active:scale-95 transition-all",
                 (sendMutation.isPending || isProcessModalOpen) && "opacity-80 cursor-wait",
               )}
             >
@@ -934,7 +1095,7 @@ export function ComposeEmailModal({
               ) : (
                 <>
                   <span>Send</span>
-                  <Send className="size-3.5 text-white stroke-[2.2]" />
+                  <Send className="size-3.5 stroke-[2.2]" />
                 </>
               )}
             </button>

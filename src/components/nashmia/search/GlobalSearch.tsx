@@ -18,9 +18,9 @@ import {
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  memo,
   lazy,
   Suspense,
-  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -31,19 +31,20 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { entityCacheKeys } from "@/lib/cache";
 import {
   fetchBookingsFromSupabase,
   fetchBuyersFromSupabase,
   fetchSuppliersFromSupabase,
   fetchForwardersFromSupabase,
-  reconcileBookingWithConfirmations,
+  reconcileBookingsBatch,
   type FullBookingRecord,
 } from "@/lib/supabase-services";
 import type { Movement } from "@/lib/nashmia-data";
 
 const MovementLifecycleDrawer = lazy(() =>
-  import("../movements/MovementLifecycleDrawer").then((m) => ({
-    default: m.MovementLifecycleDrawer,
+  import("../movements/MovementLifecycleDrawer").then((mod) => ({
+    default: mod.MovementLifecycleDrawer,
   })),
 );
 
@@ -150,7 +151,7 @@ export const GlobalSearch = memo(function GlobalSearch({
   onSelectMovement,
 }: GlobalSearchProps) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, organizationId } = useAuth();
   const userId = user?.id;
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -165,41 +166,47 @@ export const GlobalSearch = memo(function GlobalSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Fetch live bookings
+  const isSearchActive = isOpen || searchQuery.trim().length > 0;
+
+  // Fetch live bookings (reuses dashboard cache; skipped when search is closed)
   const { data: rawBookings = [] } = useQuery({
-    queryKey: ["global-search-bookings", userId],
-    queryFn: () => fetchBookingsFromSupabase(userId),
-    staleTime: 1000 * 30,
+    queryKey: ["dashboard-bookings", organizationId || "global"],
+    queryFn: () => fetchBookingsFromSupabase(userId, { organizationId }),
+    staleTime: 1000 * 60 * 5,
+    enabled: isSearchActive,
   });
 
-  // Fetch live buyers
+  // Fetch live buyers (reuses entity cache; skipped when search is closed)
   const { data: rawBuyers = [] } = useQuery({
-    queryKey: ["global-search-buyers", userId],
+    queryKey: entityCacheKeys.buyers(userId),
     queryFn: () => fetchBuyersFromSupabase(userId),
-    staleTime: 1000 * 60,
+    staleTime: 1000 * 60 * 10,
+    enabled: isSearchActive,
   });
 
-  // Fetch live suppliers
+  // Fetch live suppliers (reuses entity cache; skipped when search is closed)
   const { data: rawSuppliers = [] } = useQuery({
-    queryKey: ["global-search-suppliers", userId],
+    queryKey: entityCacheKeys.suppliers(userId),
     queryFn: () => fetchSuppliersFromSupabase(userId),
-    staleTime: 1000 * 60,
+    staleTime: 1000 * 60 * 10,
+    enabled: isSearchActive,
   });
 
-  // Fetch live forwarders
+  // Fetch live forwarders (reuses entity cache; skipped when search is closed)
   const { data: rawForwarders = [] } = useQuery({
-    queryKey: ["global-search-forwarders", userId],
+    queryKey: entityCacheKeys.forwarders(userId),
     queryFn: () => fetchForwardersFromSupabase(userId),
-    staleTime: 1000 * 60,
+    staleTime: 1000 * 60 * 10,
+    enabled: isSearchActive,
   });
 
-  // Reconcile and normalize movements
+  // Reconcile and normalize movements only when search is actively filtering
   const movementsList = useMemo(() => {
-    if (rawBookings && rawBookings.length > 0) {
-      return (rawBookings as FullBookingRecord[]).map(reconcileBookingWithConfirmations);
+    if (isSearchActive && rawBookings && rawBookings.length > 0) {
+      return reconcileBookingsBatch(rawBookings as FullBookingRecord[]);
     }
     return [];
-  }, [rawBookings]);
+  }, [isSearchActive, rawBookings]);
 
   // Combine buyers
   const buyersList = useMemo(() => {
@@ -525,12 +532,12 @@ export const GlobalSearch = memo(function GlobalSearch({
         {variant === "dashboard" ? (
           <div
             className={cn(
-              "flex h-11 w-full min-w-0 sm:min-w-[240px] items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-4 shadow-2xs sm:w-[330px] transition-all duration-200",
+              "flex h-11 w-full min-w-0 sm:min-w-[240px] items-center gap-2.5 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] px-4 shadow-2xs sm:w-[330px] transition-all duration-200",
               isOpen &&
-                "border-[#0FA3B1] ring-2 ring-[#0FA3B1]/20 shadow-[0_4px_16px_rgba(15,163,177,0.1)]",
+                "border-slate-900 dark:border-white/30 ring-2 ring-slate-900/15 dark:ring-white/10 shadow-[0_4px_16px_rgba(15,23,42,0.1)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
             )}
           >
-            <Search className="size-4 shrink-0 text-slate-400" />
+            <Search className="size-4 shrink-0 text-slate-400 dark:text-zinc-500" />
             <input
               ref={inputRef}
               type="text"
@@ -544,7 +551,7 @@ export const GlobalSearch = memo(function GlobalSearch({
               onKeyDown={handleInputKeyDown}
               aria-label="Search"
               placeholder={placeholder || defaultPlaceholder}
-              className="w-full bg-transparent text-[13.5px] text-slate-900 outline-none placeholder:text-slate-400"
+              className="w-full bg-transparent text-[13.5px] text-slate-900 dark:text-zinc-100 outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-500"
             />
             {searchQuery ? (
               <button
@@ -554,12 +561,12 @@ export const GlobalSearch = memo(function GlobalSearch({
                   inputRef.current?.focus();
                 }}
                 aria-label="Clear search"
-                className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+                className="rounded-full p-1 text-slate-400 dark:text-zinc-500 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-600 dark:hover:text-zinc-200 transition-colors"
               >
                 <X className="size-3.5" />
               </button>
             ) : (
-              <kbd className="pointer-events-none hidden items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 sm:inline-block">
+              <kbd className="pointer-events-none hidden items-center rounded border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 dark:text-zinc-400 sm:inline-block">
                 ⌘K
               </kbd>
             )}
@@ -567,11 +574,12 @@ export const GlobalSearch = memo(function GlobalSearch({
         ) : (
           <div
             className={cn(
-              "flex h-8.5 w-full items-center gap-2 rounded-xl border border-slate-200/80 bg-white/90 px-3 shadow-2xs transition-all duration-150 hover:border-slate-300 focus-within:border-slate-900 focus-within:bg-white focus-within:ring-2 focus-within:ring-slate-900/10",
-              isOpen && "border-slate-900 bg-white ring-2 ring-slate-900/10",
+              "flex h-8.5 w-full items-center gap-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#161922] px-3 shadow-2xs transition-all duration-150 hover:border-slate-300 dark:hover:border-white/20 focus-within:border-slate-900 dark:focus-within:border-white/30 focus-within:bg-white dark:focus-within:bg-[#1A1E28] focus-within:ring-2 focus-within:ring-slate-900/10 dark:focus-within:ring-white/10",
+              isOpen &&
+                "border-slate-900 dark:border-white/30 bg-white dark:bg-[#1A1E28] ring-2 ring-slate-900/10 dark:ring-white/10",
             )}
           >
-            <Search className="size-3.5 shrink-0 text-slate-400" />
+            <Search className="size-3.5 shrink-0 text-slate-400 dark:text-zinc-500" />
             <input
               ref={inputRef}
               type="text"
@@ -585,7 +593,7 @@ export const GlobalSearch = memo(function GlobalSearch({
               onKeyDown={handleInputKeyDown}
               aria-label="Search operations"
               placeholder={placeholder || defaultPlaceholder}
-              className="w-full bg-transparent text-[12.5px] text-slate-900 outline-none placeholder:text-slate-400"
+              className="w-full bg-transparent text-[12.5px] text-slate-900 dark:text-zinc-100 outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-500"
             />
             {searchQuery ? (
               <button
@@ -595,12 +603,12 @@ export const GlobalSearch = memo(function GlobalSearch({
                   inputRef.current?.focus();
                 }}
                 aria-label="Clear search"
-                className="rounded-full p-1 text-muted-foreground hover:bg-slate-100 hover:text-foreground transition-colors"
+                className="rounded-full p-1 text-muted-foreground hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-foreground transition-colors"
               >
                 <X className="size-3.5" />
               </button>
             ) : (
-              <kbd className="hidden rounded-[6px] border border-white/90 bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground shadow-xs lg:inline-block">
+              <kbd className="hidden rounded-[6px] border border-white/90 dark:border-white/10 bg-white/70 dark:bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground shadow-xs lg:inline-block">
                 ⌘K
               </kbd>
             )}
@@ -611,30 +619,35 @@ export const GlobalSearch = memo(function GlobalSearch({
         {isOpen && (
           <div
             ref={listRef}
-            className="absolute left-0 right-0 sm:left-auto sm:right-0 sm:w-[460px] max-w-[calc(100vw-24px)] top-full mt-2 z-50 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.16)] backdrop-blur-xl animate-in fade-in-50 zoom-in-95 duration-150"
+            className={cn(
+              "absolute top-full mt-2 z-50 overflow-hidden rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/95 dark:bg-[#14171F]/95 p-2 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_24px_60px_-8px_rgba(0,0,0,0.75)] backdrop-blur-xl animate-in fade-in-50 zoom-in-95 duration-150",
+              variant === "dashboard"
+                ? "left-0 w-[min(calc(100vw-32px),420px)] sm:left-0 sm:right-auto sm:w-[460px] xl:left-auto xl:right-0"
+                : "left-0 right-0 sm:left-1/2 sm:-translate-x-1/2 sm:w-[460px] max-w-[calc(100vw-24px)]",
+            )}
           >
             {/* Header info bar */}
-            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 dark:border-white/10 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
               <span className="flex items-center gap-1.5">
-                <Sparkles className="size-3 text-[#0FA3B1]" />
+                <Sparkles className="size-3 text-slate-900 dark:text-zinc-200" />
                 {searchQuery ? "Global Results" : "Quick Actions & Navigation"}
               </span>
-              <span className="font-normal normal-case text-slate-400 text-[11px]">
+              <span className="font-normal normal-case text-slate-400 dark:text-zinc-500 text-[11px]">
                 {searchResults.length} {searchResults.length === 1 ? "result" : "results"}
               </span>
             </div>
 
             {/* Results List */}
-            <div className="max-h-[380px] overflow-y-auto overscroll-contain py-1 divide-y divide-slate-100/60">
+            <div className="max-h-[380px] overflow-y-auto overscroll-contain py-1 divide-y divide-slate-100/60 dark:divide-white/5">
               {searchResults.length === 0 ? (
                 <div className="py-8 text-center">
-                  <div className="mx-auto grid size-10 place-items-center rounded-xl bg-slate-100 text-slate-400">
+                  <div className="mx-auto grid size-10 place-items-center rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-zinc-500">
                     <Search className="size-5" />
                   </div>
-                  <p className="mt-2.5 text-[13.5px] font-semibold text-slate-800">
+                  <p className="mt-2.5 text-[13.5px] font-semibold text-slate-800 dark:text-zinc-200">
                     No matching records found
                   </p>
-                  <p className="mt-0.5 text-[12px] text-slate-500">
+                  <p className="mt-0.5 text-[12px] text-slate-500 dark:text-zinc-400">
                     Try searching with reference number, port code, or partner name.
                   </p>
                 </div>
@@ -643,8 +656,8 @@ export const GlobalSearch = memo(function GlobalSearch({
                   {/* Movements Section */}
                   {groupedResults.movements.length > 0 && (
                     <div className="py-1.5">
-                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Ship className="size-3 text-[#0FA3B1]" />
+                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
+                        <Ship className="size-3 text-slate-900 dark:text-zinc-300" />
                         Movements &amp; Shipments
                       </div>
                       <div className="mt-1 space-y-0.5">
@@ -660,8 +673,8 @@ export const GlobalSearch = memo(function GlobalSearch({
                               className={cn(
                                 "group flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-150 cursor-pointer",
                                 isSelected
-                                  ? "bg-[#E8F5F6] text-slate-900 shadow-2xs"
-                                  : "text-slate-700 hover:bg-slate-50",
+                                  ? "bg-slate-100 dark:bg-white/[0.08] text-slate-900 dark:text-zinc-100 shadow-2xs"
+                                  : "text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.04]",
                               )}
                             >
                               <div className="flex items-center gap-3 min-w-0">
@@ -669,15 +682,15 @@ export const GlobalSearch = memo(function GlobalSearch({
                                   className={cn(
                                     "grid size-8 shrink-0 place-items-center rounded-lg border text-[13px] font-bold transition-colors",
                                     isSelected
-                                      ? "border-[#0FA3B1] bg-[#0FA3B1] text-white"
-                                      : "border-slate-200 bg-slate-100 text-slate-600 group-hover:border-[#0FA3B1]/40 group-hover:text-[#0FA3B1]",
+                                      ? "border-slate-900 dark:border-white bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                                      : "border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-[#161922] text-slate-600 dark:text-zinc-300 group-hover:border-slate-900/40 dark:group-hover:border-white/25 group-hover:text-slate-950 dark:group-hover:text-white",
                                   )}
                                 >
                                   <Ship className="size-4" />
                                 </span>
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-2">
-                                    <p className="truncate text-[13px] font-bold text-slate-900">
+                                    <p className="truncate text-[13px] font-bold text-slate-900 dark:text-zinc-100">
                                       {item.title}
                                     </p>
                                     {item.badge && (
@@ -685,15 +698,15 @@ export const GlobalSearch = memo(function GlobalSearch({
                                         className={cn(
                                           "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold",
                                           item.badge.variant === "cyan"
-                                            ? "bg-[#0FA3B1]/10 text-[#0FA3B1]"
-                                            : "bg-slate-100 text-slate-600",
+                                            ? "bg-slate-900/10 dark:bg-white/15 text-slate-900 dark:text-zinc-100"
+                                            : "bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-400",
                                         )}
                                       >
                                         {item.badge.label}
                                       </span>
                                     )}
                                   </div>
-                                  <p className="truncate text-[11.5px] text-slate-500 mt-0.5">
+                                  <p className="truncate text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
                                     {item.subtitle}
                                   </p>
                                 </div>
@@ -702,8 +715,8 @@ export const GlobalSearch = memo(function GlobalSearch({
                                 className={cn(
                                   "size-4 shrink-0 transition-transform",
                                   isSelected
-                                    ? "text-[#0FA3B1] translate-x-0.5"
-                                    : "text-slate-300 opacity-0 group-hover:opacity-100",
+                                    ? "text-slate-900 dark:text-zinc-100 translate-x-0.5"
+                                    : "text-slate-300 dark:text-zinc-600 opacity-0 group-hover:opacity-100",
                                 )}
                               />
                             </button>
@@ -716,7 +729,7 @@ export const GlobalSearch = memo(function GlobalSearch({
                   {/* Parties Section */}
                   {groupedResults.parties.length > 0 && (
                     <div className="py-1.5">
-                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
                         <Building2 className="size-3 text-amber-500" />
                         Directory &amp; Accounts
                       </div>
@@ -734,8 +747,8 @@ export const GlobalSearch = memo(function GlobalSearch({
                               className={cn(
                                 "group flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-150 cursor-pointer",
                                 isSelected
-                                  ? "bg-slate-100 text-slate-900 shadow-2xs"
-                                  : "text-slate-700 hover:bg-slate-50",
+                                  ? "bg-slate-100 dark:bg-white/[0.08] text-slate-900 dark:text-zinc-100 shadow-2xs"
+                                  : "text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.04]",
                               )}
                             >
                               <div className="flex items-center gap-3 min-w-0">
@@ -743,8 +756,8 @@ export const GlobalSearch = memo(function GlobalSearch({
                                   className={cn(
                                     "grid size-8 shrink-0 place-items-center rounded-lg border text-[13px] font-bold transition-colors",
                                     isBuyer
-                                      ? "border-blue-200 bg-blue-50 text-blue-600"
-                                      : "border-amber-200 bg-amber-50 text-amber-600",
+                                      ? "border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400"
+                                      : "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400",
                                   )}
                                 >
                                   {isBuyer ? (
@@ -755,7 +768,7 @@ export const GlobalSearch = memo(function GlobalSearch({
                                 </span>
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-2">
-                                    <p className="truncate text-[13px] font-bold text-slate-900">
+                                    <p className="truncate text-[13px] font-bold text-slate-900 dark:text-zinc-100">
                                       {item.title}
                                     </p>
                                     {item.badge && (
@@ -763,24 +776,24 @@ export const GlobalSearch = memo(function GlobalSearch({
                                         className={cn(
                                           "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold",
                                           isBuyer
-                                            ? "bg-blue-100 text-blue-700"
-                                            : "bg-amber-100 text-amber-700",
+                                            ? "bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300"
+                                            : "bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300",
                                         )}
                                       >
                                         {item.badge.label}
                                       </span>
                                     )}
                                   </div>
-                                  <p className="truncate text-[11.5px] text-slate-500 mt-0.5">
+                                  <p className="truncate text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
                                     {item.subtitle}
                                   </p>
                                 </div>
                               </div>
                               <ArrowRight
                                 className={cn(
-                                  "size-4 shrink-0 text-slate-400 transition-transform",
+                                  "size-4 shrink-0 text-slate-400 dark:text-zinc-500 transition-transform",
                                   isSelected
-                                    ? "translate-x-0.5 text-slate-700"
+                                    ? "translate-x-0.5 text-slate-700 dark:text-zinc-200"
                                     : "opacity-0 group-hover:opacity-100",
                                 )}
                               />
@@ -794,8 +807,8 @@ export const GlobalSearch = memo(function GlobalSearch({
                   {/* Actions Section */}
                   {groupedResults.actions.length > 0 && (
                     <div className="py-1.5">
-                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Sparkles className="size-3 text-indigo-500" />
+                      <div className="px-3 py-1 text-[11px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider flex items-center gap-1.5">
+                        <Sparkles className="size-3 text-indigo-500 dark:text-indigo-400" />
                         Quick Navigation
                       </div>
                       <div className="mt-1 space-y-0.5">
@@ -811,30 +824,30 @@ export const GlobalSearch = memo(function GlobalSearch({
                               className={cn(
                                 "group flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-all duration-150 cursor-pointer",
                                 isSelected
-                                  ? "bg-slate-100 text-slate-900 shadow-2xs"
-                                  : "text-slate-700 hover:bg-slate-50",
+                                  ? "bg-slate-100 dark:bg-white/[0.08] text-slate-900 dark:text-zinc-100 shadow-2xs"
+                                  : "text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.04]",
                               )}
                             >
                               <div className="flex items-center gap-3 min-w-0">
-                                <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-2xs group-hover:border-[#0FA3B1]">
+                                <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-600 dark:text-zinc-300 shadow-2xs group-hover:border-slate-900 dark:group-hover:border-white/30">
                                   {item.id.includes("booking") ? (
-                                    <Plus className="size-3.5 text-[#0FA3B1]" />
+                                    <Plus className="size-3.5 text-slate-900 dark:text-zinc-100" />
                                   ) : item.id.includes("email") ? (
-                                    <Mail className="size-3.5 text-[#0FA3B1]" />
+                                    <Mail className="size-3.5 text-slate-900 dark:text-zinc-100" />
                                   ) : (
-                                    <ArrowRight className="size-3.5 text-slate-500" />
+                                    <ArrowRight className="size-3.5 text-slate-500 dark:text-zinc-400" />
                                   )}
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-[12.5px] font-semibold text-slate-800">
+                                  <p className="truncate text-[12.5px] font-semibold text-slate-800 dark:text-zinc-100">
                                     {item.title}
                                   </p>
-                                  <p className="truncate text-[11px] text-slate-400">
+                                  <p className="truncate text-[11px] text-slate-400 dark:text-zinc-500">
                                     {item.subtitle}
                                   </p>
                                 </div>
                               </div>
-                              <span className="text-[11px] font-semibold text-slate-400 group-hover:text-slate-600">
+                              <span className="text-[11px] font-semibold text-slate-400 dark:text-zinc-500 group-hover:text-slate-600 dark:group-hover:text-zinc-300">
                                 Open
                               </span>
                             </button>
@@ -848,26 +861,26 @@ export const GlobalSearch = memo(function GlobalSearch({
             </div>
 
             {/* Footer keyboard hints */}
-            <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400 bg-slate-50/50 rounded-b-xl">
+            <div className="flex items-center justify-between border-t border-slate-100 dark:border-white/10 px-3 py-2 text-[11px] text-slate-400 dark:text-zinc-500 bg-slate-50/50 dark:bg-white/[0.03] rounded-b-xl">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 shadow-2xs">
+                  <kbd className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 dark:text-zinc-400 shadow-2xs">
                     ↑
                   </kbd>
-                  <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 shadow-2xs">
+                  <kbd className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 dark:text-zinc-400 shadow-2xs">
                     ↓
                   </kbd>
                   <span className="ml-1">Navigate</span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 shadow-2xs">
+                  <kbd className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 dark:text-zinc-400 shadow-2xs">
                     ↵
                   </kbd>
                   <span className="ml-1">Select</span>
                 </span>
               </div>
               <span className="flex items-center gap-1">
-                <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 shadow-2xs">
+                <kbd className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-500 dark:text-zinc-400 shadow-2xs">
                   Esc
                 </kbd>
                 <span className="ml-1">Close</span>

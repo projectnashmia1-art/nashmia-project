@@ -25,8 +25,7 @@ const SUPER_ADMIN_EMAILS = new Set(["fleeksaas@gmail.com"]);
  * Validates whether the caller has administrator privileges.
  */
 async function getCallerAuth(request: Request) {
-  const authHeader =
-    request.headers.get("authorization") || request.headers.get("Authorization");
+  const authHeader = request.headers.get("authorization") || request.headers.get("Authorization");
   if (!authHeader) {
     return { isAuthenticated: false, isAdmin: false, user: null };
   }
@@ -252,9 +251,7 @@ export async function handleUserManagementApiRequest(
       );
 
       // Sort by creation date descending
-      users.sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
+      users.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
       return new Response(
         JSON.stringify({
@@ -278,7 +275,18 @@ export async function handleUserManagementApiRequest(
   // Admin provisions a new user with username, password, full name, and role
   if (pathname === "/api/admin/users/create" && request.method === "POST") {
     try {
+      const authHeader =
+        request.headers.get("authorization") || request.headers.get("Authorization");
       const caller = await getCallerAuth(request);
+      if (authHeader && !caller.isAuthenticated) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: "Unauthorized: Invalid or expired session token.",
+          }),
+          { status: 401, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
+        );
+      }
       if (caller.isAuthenticated && !caller.isAdmin) {
         return new Response(
           JSON.stringify({
@@ -333,10 +341,10 @@ export async function handleUserManagementApiRequest(
       }
 
       if (confirmPassword && password !== confirmPassword) {
-        return new Response(
-          JSON.stringify({ success: false, error: "Passwords do not match." }),
-          { status: 400, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ success: false, error: "Passwords do not match." }), {
+          status: 400,
+          headers: { ...usersCorsHeaders, "Content-Type": "application/json" },
+        });
       }
 
       const client = getServerSupabaseClient();
@@ -379,7 +387,8 @@ export async function handleUserManagementApiRequest(
         return new Response(
           JSON.stringify({
             success: false,
-            error: createErr?.message || "Failed to create user account in authentication provider.",
+            error:
+              createErr?.message || "Failed to create user account in authentication provider.",
           }),
           { status: 500, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
         );
@@ -444,20 +453,20 @@ export async function handleUserManagementApiRequest(
       const isActive = Boolean(body.isActive);
 
       if (!userId) {
-        return new Response(
-          JSON.stringify({ success: false, error: "User ID is required." }),
-          { status: 400, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ success: false, error: "User ID is required." }), {
+          status: 400,
+          headers: { ...usersCorsHeaders, "Content-Type": "application/json" },
+        });
       }
 
       const client = getServerSupabaseClient();
       const { data: targetUser, error: getUserErr } = await client.auth.admin.getUserById(userId);
 
       if (getUserErr || !targetUser?.user) {
-        return new Response(
-          JSON.stringify({ success: false, error: "User not found." }),
-          { status: 404, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ success: false, error: "User not found." }), {
+          status: 404,
+          headers: { ...usersCorsHeaders, "Content-Type": "application/json" },
+        });
       }
 
       // Prevent deactivating system super admin
@@ -549,20 +558,20 @@ export async function handleUserManagementApiRequest(
       const newPassword = (body.newPassword || "").trim();
 
       if (!userId) {
-        return new Response(
-          JSON.stringify({ success: false, error: "User ID is required." }),
-          { status: 400, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ success: false, error: "User ID is required." }), {
+          status: 400,
+          headers: { ...usersCorsHeaders, "Content-Type": "application/json" },
+        });
       }
 
       const client = getServerSupabaseClient();
       const { data: targetUser, error: getUserErr } = await client.auth.admin.getUserById(userId);
 
       if (getUserErr || !targetUser?.user) {
-        return new Response(
-          JSON.stringify({ success: false, error: "User not found." }),
-          { status: 404, headers: { ...usersCorsHeaders, "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ success: false, error: "User not found." }), {
+          status: 404,
+          headers: { ...usersCorsHeaders, "Content-Type": "application/json" },
+        });
       }
 
       const currentMeta = targetUser.user.user_metadata || {};

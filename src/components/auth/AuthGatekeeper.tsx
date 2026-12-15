@@ -19,12 +19,12 @@ import {
 function AuthLoadingPlaceholder() {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-white"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-white dark:bg-[#090B0E]"
       aria-label="Checking session"
       role="status"
     >
       <div className="flex flex-col items-center gap-3">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-slate-800" />
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 dark:border-white/15 border-t-slate-800 dark:border-t-white" />
       </div>
     </div>
   );

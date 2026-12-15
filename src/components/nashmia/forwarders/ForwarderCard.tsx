@@ -2,15 +2,14 @@ import { useState } from "react";
 import {
   Archive,
   ArchiveRestore,
-  Bookmark,
+  Check,
+  Copy,
   DollarSign,
   Edit2,
   ExternalLink,
   MoreHorizontal,
   Plus,
   Send,
-  Share2,
-  Star,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -57,14 +56,6 @@ function getCountryFlag(countryCode: string): string {
   return flags[countryCode] || "🌐";
 }
 
-const AVATAR_GRADIENTS = [
-  "from-[#6A80A9] via-[#859ABF] to-[#4F658E]",
-  "from-[#475569] via-[#64748B] to-[#334155]",
-  "from-[#0284C7] via-[#38BDF8] to-[#0369A1]",
-  "from-[#059669] via-[#34D399] to-[#047857]",
-  "from-[#6366F1] via-[#818CF8] to-[#4F46E5]",
-];
-
 export function ForwarderCard({
   forwarder,
   index = 0,
@@ -73,29 +64,18 @@ export function ForwarderCard({
   onToggleArchive,
   onSendTestEmail,
 }: ForwarderCardProps) {
-  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
   const initials = getAvatarInitials(forwarder.name);
   const flag = getCountryFlag(forwarder.countryCode);
   const isInactive = forwarder.status === "Inactive" || forwarder.status === "Archived";
-  const avatarGradient = AVATAR_GRADIENTS[index % AVATAR_GRADIENTS.length];
 
-  const handleShare = (e: React.MouseEvent) => {
+  const handleCopyEmail = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const shareUrl = window.location.href;
-    navigator.clipboard.writeText(shareUrl);
-    toast.success(`Share link copied for ${forwarder.name}`, {
-      description: `${forwarder.badge} · ${forwarder.code}`,
-    });
-  };
-
-  const handleBookmarkToggle = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsBookmarked(!isBookmarked);
-    toast.success(
-      isBookmarked
-        ? `Removed ${forwarder.name} from saved`
-        : `Saved ${forwarder.name} to favorites`,
-    );
+    if (!forwarder.email) return;
+    navigator.clipboard.writeText(forwarder.email);
+    setCopiedEmail(true);
+    toast.success("Copied email", { description: forwarder.email, duration: 1800 });
+    setTimeout(() => setCopiedEmail(false), 1800);
   };
 
   const handleManageRateCards = (e: React.MouseEvent) => {
@@ -106,123 +86,110 @@ export function ForwarderCard({
     });
   };
 
+  const carriersSummary =
+    forwarder.shippingLines.length > 0
+      ? `${forwarder.shippingLines.slice(0, 2).join(", ")}${
+          forwarder.shippingLines.length > 2 ? ` +${forwarder.shippingLines.length - 2}` : ""
+        }`
+      : "—";
+
   return (
     <div
       onClick={() => onSelectForwarder(forwarder)}
       style={{
-        animationDelay: `${index * 30}ms`,
-        background: "linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 55%, #EDF2F7 100%)",
+        animationDelay: `${index * 25}ms`,
       }}
       className={cn(
-        "group relative flex min-h-[380px] w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[32px] sm:rounded-[36px] border border-white/90 p-6 sm:p-7 shadow-[0_16px_40px_-12px_rgba(15,23,42,0.08),0_2px_8px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_24px_50px_-12px_rgba(106,128,169,0.18)] active:translate-y-0",
-        isInactive && "opacity-75 grayscale-[25%]",
+        "group relative flex h-full w-full cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-5 transition-all duration-150 hover:border-slate-300 dark:hover:border-white/20 hover:shadow-[0_10px_28px_-12px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.5)]",
+        isInactive && "opacity-75",
       )}
     >
-      {/* Specular Edge Highlight */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white to-transparent" />
-
-      {/* TOP ROW: Circular Avatar & Share/Actions Button */}
       <div>
-        <div className="flex items-start justify-between">
-          {/* Circular Portrait Avatar with Flag Badge */}
-          <div className="relative">
-            <div
-              className={cn(
-                "size-16 sm:size-17 rounded-full border-2 border-white bg-gradient-to-br p-0.5 shadow-[0_6px_18px_rgba(106,128,169,0.22)] flex items-center justify-center transition-transform duration-300 group-hover:scale-105",
-                avatarGradient,
-              )}
-            >
-              <div className="size-full rounded-full bg-white/15 backdrop-blur-xs flex items-center justify-center text-white font-bold text-[18px] tracking-tight">
-                {initials}
-              </div>
+        {/* Header: Monogram + Identity + Actions */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-xs font-bold tracking-tight text-white dark:text-zinc-100">
+              {initials}
             </div>
-            <span
-              className="absolute -bottom-1 -right-1 flex size-6 items-center justify-center rounded-full bg-white text-xs shadow-xs border border-slate-100"
-              title={forwarder.country}
-            >
-              {flag}
-            </span>
+            <div className="min-w-0">
+              <h3 className="text-[15.5px] font-bold text-slate-950 dark:text-zinc-100 tracking-tight truncate leading-snug">
+                {forwarder.name}
+              </h3>
+              <p className="text-[12.5px] font-medium text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                {forwarder.badge} · {forwarder.contactPerson}
+              </p>
+            </div>
           </div>
 
-          {/* Top Right: Share & Dropdown Menu */}
-          <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleShare}
-              title="Share Forwarder Profile"
-              className="grid size-9 place-items-center rounded-full text-slate-500 hover:text-slate-900 hover:bg-white/80 transition-colors cursor-pointer"
-            >
-              <Share2 className="size-4.5 stroke-[1.8]" />
-            </button>
-
+          <div onClick={(e) => e.stopPropagation()} className="shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   aria-label={`Actions for ${forwarder.name}`}
-                  className="grid size-9 place-items-center rounded-full text-slate-400 hover:text-slate-900 hover:bg-white/80 transition-colors focus:outline-none cursor-pointer"
+                  className="grid size-8 place-items-center rounded-lg text-slate-400 dark:text-zinc-500 hover:text-slate-950 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors focus:outline-none cursor-pointer"
                 >
-                  <MoreHorizontal className="size-4 stroke-[1.8]" />
+                  <MoreHorizontal className="size-4" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="end"
-                className="w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                className="w-52 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl"
               >
-                <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                   {forwarder.name}
                 </DropdownMenuLabel>
                 <DropdownMenuItem
                   onClick={() => onSelectForwarder(forwarder)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-[#E8F1F3]/50"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
-                  <ExternalLink className="size-3.5 text-[#6A80A9]" />
+                  <ExternalLink className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span>View Details</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => onEditForwarder(forwarder)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
-                  <Edit2 className="size-3.5 text-slate-400" />
+                  <Edit2 className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span>Edit Forwarder</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link
                     to="/new-booking"
                     search={{ bookingAgentId: forwarder.id }}
-                    className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-semibold text-[#6A80A9] hover:bg-[#E8F1F3]"
+                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-semibold text-slate-950 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                   >
-                    <Plus className="size-3.5 text-[#6A80A9]" />
+                    <Plus className="size-3.5 text-slate-950 dark:text-zinc-100" />
                     <span>Create Booking</span>
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => onSendTestEmail(forwarder)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
-                  <Send className="size-3.5 text-slate-400" />
+                  <Send className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span>Send Test Email</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={handleManageRateCards}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
-                  <DollarSign className="size-3.5 text-slate-400" />
+                  <DollarSign className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span>Manage Rate Cards</span>
                 </DropdownMenuItem>
-                <DropdownMenuSeparator className="my-1 bg-slate-100" />
+                <DropdownMenuSeparator className="my-1 bg-slate-100 dark:bg-white/10" />
                 <DropdownMenuItem
                   onClick={() => onToggleArchive(forwarder.id)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-slate-600 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
                   {forwarder.status === "Active" ? (
                     <>
-                      <Archive className="size-3.5 text-amber-600" />
+                      <Archive className="size-3.5 text-amber-600 dark:text-amber-400" />
                       <span>Archive Forwarder</span>
                     </>
                   ) : (
                     <>
-                      <ArchiveRestore className="size-3.5 text-emerald-600" />
+                      <ArchiveRestore className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>Activate Forwarder</span>
                     </>
                   )}
@@ -232,84 +199,104 @@ export function ForwarderCard({
           </div>
         </div>
 
-        {/* IDENTITY SECTION: Big Name, Role/Company, Tag Pills */}
-        <div className="mt-4">
-          <h3 className="text-[21px] sm:text-[22px] font-bold text-slate-900 tracking-tight leading-snug">
-            {forwarder.name}
-          </h3>
-          <p className="text-[13.5px] font-medium text-slate-500 mt-0.5 truncate">
-            {forwarder.badge} · {forwarder.contactPerson}
-          </p>
+        {/* Unboxed Metadata Line */}
+        <div className="mt-3 flex items-center gap-1.5 text-[12px] text-slate-500 dark:text-zinc-400 min-w-0">
+          <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums shrink-0">
+            {forwarder.code}
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-zinc-600">
+            ·
+          </span>
+          <span className="shrink-0">
+            {flag} {forwarder.country}
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-zinc-600">
+            ·
+          </span>
+          <span
+            className={cn(
+              "font-medium truncate",
+              forwarder.status === "Active"
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-slate-400 dark:text-zinc-500",
+            )}
+          >
+            {forwarder.status}
+          </span>
+        </div>
 
-          {/* Tag Pills */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full bg-white/95 border border-slate-200/70 px-3 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs">
-              {forwarder.countryCode} · {forwarder.country}
+        {/* Clean Key-Value Details */}
+        <div className="mt-4 space-y-2 border-t border-slate-100 dark:border-white/[0.06] pt-3.5 text-[12.5px]">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-slate-400 dark:text-zinc-500 shrink-0">Carriers</span>
+            <span className="font-medium text-slate-900 dark:text-zinc-200 truncate text-right">
+              {carriersSummary}
             </span>
-            <span className="rounded-full bg-white/95 border border-slate-200/70 px-3 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs">
-              {forwarder.shippingLines.slice(0, 2).join(", ")}
-              {forwarder.shippingLines.length > 2 ? ` +${forwarder.shippingLines.length - 2}` : ""}
-            </span>
-            <span className="rounded-full bg-white/95 border border-slate-200/70 px-2.5 py-0.5 text-[10.5px] font-mono font-semibold text-slate-500 shadow-2xs">
-              {forwarder.code}
-            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-slate-400 dark:text-zinc-500 shrink-0">Email</span>
+            {forwarder.email ? (
+              <button
+                type="button"
+                onClick={handleCopyEmail}
+                title="Copy email"
+                className="group/copy inline-flex items-center gap-1.5 min-w-0 font-medium text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              >
+                <span className="truncate">{forwarder.email}</span>
+                {copiedEmail ? (
+                  <Check className="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <Copy className="size-3 text-slate-300 dark:text-zinc-600 group-hover/copy:text-slate-700 dark:group-hover/copy:text-zinc-200 shrink-0 transition-colors" />
+                )}
+              </button>
+            ) : (
+              <span className="text-slate-400 dark:text-zinc-500">—</span>
+            )}
           </div>
         </div>
 
-        {/* 3-COLUMN METRICS SECTION */}
-        <div className="mt-6 grid grid-cols-3 gap-2 border-t border-slate-200/60 pt-4">
-          {/* Col 1: Rating */}
-          <div className="flex flex-col">
-            <span className="flex items-center gap-1 text-[15px] font-bold text-slate-900 leading-tight">
-              <Star className="size-3.5 fill-slate-900 text-slate-900" />
-              <span>4.9</span>
-            </span>
-            <span className="text-[11.5px] font-medium text-slate-400 mt-0.5">Rating</span>
+        {/* 3 Real Operational Metrics */}
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-white/[0.06] pt-3.5">
+          <div>
+            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">Active</p>
+            <p className="text-[15px] font-bold text-slate-950 dark:text-zinc-100 leading-tight mt-0.5 tabular-nums">
+              {forwarder.activeBookings}
+            </p>
           </div>
-
-          {/* Col 2: Pipeline / Active Bookings */}
-          <div className="flex flex-col">
-            <span className="text-[15px] font-bold text-slate-900 leading-tight">
-              {forwarder.activeBookings} Active
-            </span>
-            <span className="text-[11.5px] font-medium text-slate-400 mt-0.5">Pipeline</span>
+          <div>
+            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">Rate Cards</p>
+            <p className="text-[15px] font-bold text-slate-950 dark:text-zinc-100 leading-tight mt-0.5 tabular-nums">
+              {forwarder.rateCards.length}
+            </p>
           </div>
-
-          {/* Col 3: Total Rate Cards or Bookings */}
-          <div className="flex flex-col">
-            <span className="text-[15px] font-bold text-slate-900 leading-tight">
-              {forwarder.rateCards.length} Rates
-            </span>
-            <span className="text-[11.5px] font-medium text-slate-400 mt-0.5">Rate Cards</span>
+          <div>
+            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">Lines</p>
+            <p className="text-[15px] font-bold text-slate-950 dark:text-zinc-100 leading-tight mt-0.5 tabular-nums">
+              {forwarder.shippingLines.length}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* BOTTOM ACTION BUTTONS: Wide Pill "View Profile" + Circular Bookmark Button */}
-      <div className="mt-6 flex items-center gap-2.5">
-        {/* Main wide pill button */}
+      {/* Minimal Action Footer */}
+      <div className="mt-4 flex items-center gap-2 border-t border-slate-100 dark:border-white/[0.06] pt-3.5">
         <button
           type="button"
           onClick={() => onSelectForwarder(forwarder)}
-          className="flex-1 rounded-full bg-white/95 hover:bg-white text-slate-900 font-bold text-[13.5px] py-3 px-5 shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-slate-200/80 transition-all duration-200 hover:border-[#6A80A9]/40 hover:shadow-[0_8px_24px_rgba(106,128,169,0.12)] active:scale-[0.98] text-center cursor-pointer"
+          className="flex-1 h-9 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:border-slate-300 dark:hover:border-white/20 text-slate-900 dark:text-zinc-200 font-semibold text-xs px-3 transition-colors text-center cursor-pointer whitespace-nowrap"
         >
-          View Profile &amp; Rates
+          Profile &amp; Rates
         </button>
 
-        {/* Circular Bookmark Button */}
-        <button
-          type="button"
-          onClick={handleBookmarkToggle}
-          title={isBookmarked ? "Remove bookmark" : "Save bookmark"}
-          className={cn(
-            "size-11 sm:size-12 rounded-full flex items-center justify-center shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-slate-200/80 shrink-0 transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer",
-            isBookmarked
-              ? "bg-[#6A80A9] text-white border-[#6A80A9] shadow-[0_4px_14px_rgba(106,128,169,0.3)]"
-              : "bg-white hover:bg-slate-50 text-slate-800",
-          )}
+        <Link
+          to="/new-booking"
+          search={{ bookingAgentId: forwarder.id }}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 px-3.5 text-xs font-semibold text-white transition-colors shrink-0 whitespace-nowrap"
         >
-          <Bookmark className={cn("size-4.5 stroke-[2]", isBookmarked && "fill-white")} />
-        </button>
+          <Plus className="size-3.5" />
+          <span>Book</span>
+        </Link>
       </div>
     </div>
   );

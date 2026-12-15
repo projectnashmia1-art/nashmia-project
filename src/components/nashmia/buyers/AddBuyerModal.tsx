@@ -145,12 +145,12 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
       <DialogContent
         hideCloseButton
         className={cn(
-          "w-full sm:max-w-[560px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-[28px] bg-white shadow-2xl focus:outline-none",
+          "w-full sm:max-w-[560px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-2xl max-sm:!rounded-t-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] focus:outline-none",
           showSuccessScreen && "sm:max-w-[420px]",
         )}
       >
         {showSuccessScreen ? (
-          <div className="p-4 sm:p-6 overflow-y-auto max-h-[88vh]">
+          <div className="p-4 sm:p-6 overflow-y-auto max-h-[88vh] bg-white dark:bg-[#111318]">
             <ResultSuccessView
               type="success"
               title="Success!"
@@ -169,26 +169,25 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
             onSubmit={handleSubmit}
             className="flex flex-col h-full max-h-[90vh] overflow-hidden"
           >
-            {/* Minimal Circular Close Button */}
+            {/* Minimal Close Button */}
             <button
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="Close"
-              className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-full bg-slate-100 text-slate-400 transition-all hover:bg-slate-200 hover:text-slate-700 active:scale-95 cursor-pointer shadow-2xs"
+              className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-500 dark:text-zinc-400 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white active:scale-95 cursor-pointer"
             >
-              <X className="size-4 stroke-[2.5]" />
+              <X className="size-4 stroke-[2]" />
             </button>
 
             {/* Clean Minimal Header (Non-shrinking) */}
-            <DialogHeader className="p-5 sm:p-6 pb-3 sm:pb-4 border-b border-slate-100 shrink-0 bg-white space-y-1.5 text-left pr-10">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5F6] px-3 py-1 text-[11px] font-bold text-[#0FA3B1] w-fit">
-                <span className="size-1.5 rounded-full bg-[#0FA3B1]" />
+            <DialogHeader className="p-5 sm:p-6 pb-3.5 sm:pb-4 border-b border-slate-200/80 dark:border-white/10 shrink-0 bg-white dark:bg-[#111318] space-y-1 text-left pr-12">
+              <p className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-zinc-400">
                 {editBuyer ? "Edit Buyer Profile" : "New Consignee"}
-              </div>
-              <DialogTitle className="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#0D1F3C]">
+              </p>
+              <DialogTitle className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100">
                 {editBuyer ? "Update Buyer Account" : "Add Buyer Account"}
               </DialogTitle>
-              <DialogDescription className="text-xs sm:text-[13px] font-medium text-slate-500">
+              <DialogDescription className="text-xs sm:text-[13px] text-slate-500 dark:text-zinc-400">
                 {editBuyer
                   ? "Modify consignee contact details and delivery settings."
                   : "Fill in the details below to add a buyer to your active logistics network."}
@@ -196,11 +195,11 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
             </DialogHeader>
 
             {/* SCROLLABLE FORM INPUTS */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4 [scrollbar-width:thin]">
+            <div className="flex-1 overflow-y-auto bg-white dark:bg-[#0D1017] px-5 sm:px-6 py-4 space-y-4 [scrollbar-width:thin]">
               {/* Row 1: Buyer Name & Company */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Buyer Name <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -212,19 +211,19 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
                         if (errors.name) setErrors((prev) => ({ ...prev, name: "" }));
                       }}
                       placeholder="e.g. New Henna Ltd"
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                     />
                   </div>
                   {errors.name && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.name}</span>
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Legal Company <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -236,11 +235,11 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
                         if (errors.company) setErrors((prev) => ({ ...prev, company: "" }));
                       }}
                       placeholder="e.g. Global Trading LLC"
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                     />
                   </div>
                   {errors.company && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.company}</span>
                     </p>
@@ -250,7 +249,7 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
 
               {/* Row 2: Country & Contact Person */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <LifecycleDropdownSelect
                     label="Destination Country *"
                     value={country}
@@ -262,13 +261,13 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
                       }),
                     )}
                     placeholder="Select Country"
-                    activeColor="teal"
-                    triggerClassName="h-11 w-full text-sm sm:text-[13px] bg-slate-50/60"
+                    activeColor="slate"
+                    triggerClassName="h-10 w-full rounded-lg text-sm sm:text-[13px] bg-white dark:bg-[#161922] hover:border-slate-300 dark:hover:border-white/20"
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Contact Person <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -281,11 +280,11 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
                           setErrors((prev) => ({ ...prev, contactPerson: "" }));
                       }}
                       placeholder="e.g. John Smith"
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                     />
                   </div>
                   {errors.contactPerson && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.contactPerson}</span>
                     </p>
@@ -295,8 +294,8 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
 
               {/* Row 3: Email & Phone */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Work Email <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -308,19 +307,19 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
                         if (errors.email) setErrors((prev) => ({ ...prev, email: "" }));
                       }}
                       placeholder="buyer@enterprise.com"
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                     />
                   </div>
                   {errors.email && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.email}</span>
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Phone / WhatsApp <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -332,11 +331,11 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
                         if (errors.phone) setErrors((prev) => ({ ...prev, phone: "" }));
                       }}
                       placeholder="+44 20 7946 0000"
-                      className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                      className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium tabular-nums text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                     />
                   </div>
                   {errors.phone && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.phone}</span>
                     </p>
@@ -346,19 +345,19 @@ export function AddBuyerModal({ open, onOpenChange, onSaveBuyer, editBuyer }: Ad
             </div>
 
             {/* STICKY ACTION FOOTER */}
-            <div className="p-4 sm:p-5 sm:py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0">
+            <div className="px-5 sm:px-6 py-3.5 bg-white dark:bg-[#111318] border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="h-10 px-4 rounded-full text-[13px] font-semibold text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 transition-colors cursor-pointer"
+                className="h-9 px-4 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-[13px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#009EE2] hover:bg-[#0089c7] px-5 sm:px-6 text-[13px] font-bold text-white shadow-md shadow-[#009EE2]/20 transition-all active:scale-[0.98] cursor-pointer"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 px-4 sm:px-5 text-[13px] font-semibold text-white dark:text-slate-950 transition-colors active:scale-[0.98] cursor-pointer"
               >
-                <Plus className="size-3.5 stroke-[2.5]" />
+                <Plus className="size-3.5 stroke-[2.25]" />
                 <span>{editBuyer ? "Save Changes" : "Add Buyer"}</span>
               </button>
             </div>

@@ -1,6 +1,16 @@
+import { lazy, Suspense } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLayout } from "@/components/nashmia/AppLayout";
-import { RequestsPage } from "@/components/nashmia/requests/RequestsPage";
+import {
+  RequestsMetricsSkeleton,
+  RequestsCardGridSkeleton,
+} from "@/components/nashmia/skeletons/RequestsSkeletons";
+
+const RequestsPage = lazy(() =>
+  import("@/components/nashmia/requests/RequestsPage").then((m) => ({
+    default: m.RequestsPage,
+  })),
+);
 
 const title = "Booking Requests | Nashmia Industries Logistics Desk";
 const description =
@@ -21,7 +31,18 @@ export const Route = createFileRoute("/requests")({
 function RequestsRoute() {
   return (
     <AppLayout>
-      {({ onOpenMobileMenu }) => <RequestsPage onOpenMobileMenu={onOpenMobileMenu} />}
+      {({ onOpenMobileMenu }) => (
+        <Suspense
+          fallback={
+            <div className="space-y-6 p-4 sm:p-6">
+              <RequestsMetricsSkeleton />
+              <RequestsCardGridSkeleton count={6} />
+            </div>
+          }
+        >
+          <RequestsPage onOpenMobileMenu={onOpenMobileMenu} />
+        </Suspense>
+      )}
     </AppLayout>
   );
 }

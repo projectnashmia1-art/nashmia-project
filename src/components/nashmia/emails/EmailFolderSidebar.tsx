@@ -1,17 +1,16 @@
 import { useState } from "react";
 import {
+  Inbox,
   Mail,
-  Star,
   FileText,
   Send,
-  Trash2,
-  LayoutGrid,
+  AlertCircle,
   Folder,
   Plus,
-  PenSquare,
-  Sparkles,
   ChevronDown,
   Check,
+  Clock,
+  Layers,
 } from "lucide-react";
 import type { EmailFolderId, EmailFolderCount } from "@/types/email.types";
 import { cn } from "@/lib/utils";
@@ -30,16 +29,15 @@ export function EmailFolderSidebar({
   selectedFolder,
   onSelectFolder,
   folderCounts,
-  onOpenCompose,
   activeFolderTag,
   onSelectFolderTag,
 }: EmailFolderSidebarProps) {
   const { user, profile } = useAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [customFolders, setCustomFolders] = useState([
-    { id: "office", name: "Office", color: "text-blue-500 fill-blue-500" },
-    { id: "personal", name: "Personal", color: "text-rose-500 fill-rose-500" },
-    { id: "freelance", name: "Freelance", color: "text-amber-500 fill-amber-500" },
+    { id: "quotation", name: "Quotation Requests" },
+    { id: "confirmed", name: "Confirmations" },
+    { id: "cut-off", name: "Schedule & Cut-Offs" },
   ]);
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -49,234 +47,120 @@ export function EmailFolderSidebar({
       setIsAddingFolder(false);
       return;
     }
-    const colors = [
-      "text-indigo-500 fill-indigo-500",
-      "text-emerald-500 fill-emerald-500",
-      "text-purple-500 fill-purple-500",
-      "text-cyan-500 fill-cyan-500",
-    ];
-    const pickedColor = colors[customFolders.length % colors.length];
     setCustomFolders((prev) => [
       ...prev,
       {
         id: newFolderName.toLowerCase().replace(/\s+/g, "-"),
         name: newFolderName.trim(),
-        color: pickedColor,
       },
     ]);
     setNewFolderName("");
     setIsAddingFolder(false);
   };
 
-  // Determine display name and email of the authenticated user
   const displayName =
     profile?.full_name ||
     (user?.user_metadata?.full_name as string) ||
     (user?.email ? user.email.split("@")[0] : "Nashmia Logistics");
   const displayEmail = user?.email || profile?.email || "";
   const avatarLetter = (displayName[0] || user?.email?.[0] || "N").toUpperCase();
-  const avatarUrl = profile?.avatar_url;
 
-  // Inbox count for the pill badge
-  const unreadCount = folderCounts.inbox;
+  const mainFolders: Array<{
+    id: EmailFolderId;
+    label: string;
+    icon: typeof Inbox;
+    count?: number;
+  }> = [
+    { id: "inbox", label: "Inbox", icon: Inbox, count: folderCounts.inbox },
+    { id: "all", label: "All Mail", icon: Mail, count: folderCounts.all },
+    { id: "sent", label: "Sent", icon: Send, count: folderCounts.sent },
+    { id: "drafts", label: "Drafts", icon: FileText, count: folderCounts.drafts },
+    { id: "failed", label: "Failed", icon: AlertCircle, count: folderCounts.failed },
+  ];
 
   return (
-    <aside className="w-full lg:w-[260px] xl:w-[280px] shrink-0 flex flex-col justify-between select-none py-2">
-      <div className="space-y-7">
-        {/* 1. User Profile Header */}
-        <div className="flex items-center gap-3.5 px-2">
-          <div className="relative size-12 shrink-0">
-            <div className="grid size-12 place-items-center rounded-full bg-gradient-to-tr from-[#0FA3B1] to-[#078A99] font-bold text-white text-[16px] ring-2 ring-slate-100 shadow-xs">
-              {avatarLetter}
-            </div>
-            <span className="absolute bottom-0 right-0 size-3 rounded-full bg-emerald-500 ring-2 ring-white" />
+    <aside className="w-full lg:w-[232px] xl:w-[248px] shrink-0 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-3 flex flex-col justify-between select-none h-full overflow-y-auto">
+      <div className="space-y-5">
+        {/* User Profile Header */}
+        <div className="flex items-center gap-3 px-2 pt-1 pb-3 border-b border-slate-100 dark:border-white/[0.06]">
+          <div className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-950 dark:bg-white font-semibold text-white dark:text-slate-950 text-xs">
+            {avatarLetter}
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[15px] font-bold text-blue-600 truncate leading-tight tracking-tight">
+            <p className="text-[13.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate leading-tight">
               {displayName}
-            </h2>
-            <p className="text-xs text-slate-400 truncate mt-0.5 font-normal">
-              {displayEmail || "Online"}
+            </p>
+            <p className="text-[11.5px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">
+              {displayEmail || "Mailbox"}
             </p>
           </div>
         </div>
 
-        {/* 2. Main Navigation Menu */}
-        <nav className="space-y-1 relative" aria-label="Mailbox folders">
-          {/* Inbox */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectFolderTag?.(null);
-              onSelectFolder("inbox");
-            }}
-            className={cn(
-              "group relative w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14px] font-semibold transition-colors text-left",
-              selectedFolder === "inbox" && !activeFolderTag
-                ? "text-slate-900 bg-slate-50/80"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50/60 font-medium",
-            )}
-          >
-            {selectedFolder === "inbox" && !activeFolderTag && (
-              <span className="absolute -left-1 sm:-left-2 top-1/2 -translate-y-1/2 w-1.5 h-7 bg-blue-600 rounded-r-full" />
-            )}
-            <Mail
-              className={cn(
-                "size-5 transition-colors shrink-0",
-                selectedFolder === "inbox" && !activeFolderTag
-                  ? "text-blue-600"
-                  : "text-slate-400 group-hover:text-slate-600",
-              )}
-            />
-            <span className="truncate">Inbox</span>
-            <span className="ml-auto px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FF334B] text-white shadow-xs">
-              {unreadCount}
-            </span>
-          </button>
+        {/* Main Mailbox Navigation */}
+        <nav className="space-y-0.5" aria-label="Mailbox folders">
+          {mainFolders.map((item) => {
+            const Icon = item.icon;
+            const isActive = selectedFolder === item.id && !activeFolderTag;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onSelectFolderTag?.(null);
+                  onSelectFolder(item.id);
+                }}
+                className={cn(
+                  "group w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13.5px] transition-colors text-left cursor-pointer",
+                  isActive
+                    ? "bg-slate-100 dark:bg-white/[0.08] text-slate-950 dark:text-white font-semibold"
+                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/[0.04] font-medium",
+                )}
+              >
+                <Icon
+                  className={cn(
+                    "size-4 shrink-0 transition-colors",
+                    isActive
+                      ? "text-slate-950 dark:text-white"
+                      : "text-slate-400 dark:text-zinc-500 group-hover:text-slate-700 dark:group-hover:text-zinc-300",
+                  )}
+                />
+                <span className="truncate">{item.label}</span>
+                {typeof item.count === "number" && item.count > 0 && (
+                  <span
+                    className={cn(
+                      "ml-auto text-xs tabular-nums",
+                      isActive
+                        ? "font-semibold text-slate-950 dark:text-white"
+                        : "font-medium text-slate-400 dark:text-zinc-500",
+                    )}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
 
-          {/* Flagged */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectFolderTag?.(null);
-              onSelectFolder("all");
-            }}
-            className={cn(
-              "group relative w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14px] transition-colors text-left",
-              selectedFolder === "all" && !activeFolderTag
-                ? "text-slate-900 bg-slate-50/80 font-semibold"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50/60 font-medium",
-            )}
-          >
-            {selectedFolder === "all" && !activeFolderTag && (
-              <span className="absolute -left-1 sm:-left-2 top-1/2 -translate-y-1/2 w-1.5 h-7 bg-blue-600 rounded-r-full" />
-            )}
-            <Star
-              className={cn(
-                "size-5 transition-colors shrink-0",
-                selectedFolder === "all" && !activeFolderTag
-                  ? "text-blue-600"
-                  : "text-slate-400 group-hover:text-slate-600",
-              )}
-            />
-            <span className="truncate">Flagged</span>
-          </button>
-
-          {/* Draft */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectFolderTag?.(null);
-              onSelectFolder("drafts");
-            }}
-            className={cn(
-              "group relative w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14px] transition-colors text-left",
-              selectedFolder === "drafts" && !activeFolderTag
-                ? "text-slate-900 bg-slate-50/80 font-semibold"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50/60 font-medium",
-            )}
-          >
-            {selectedFolder === "drafts" && !activeFolderTag && (
-              <span className="absolute -left-1 sm:-left-2 top-1/2 -translate-y-1/2 w-1.5 h-7 bg-blue-600 rounded-r-full" />
-            )}
-            <FileText
-              className={cn(
-                "size-5 transition-colors shrink-0",
-                selectedFolder === "drafts" && !activeFolderTag
-                  ? "text-blue-600"
-                  : "text-slate-400 group-hover:text-slate-600",
-              )}
-            />
-            <span className="truncate">Draft</span>
-            {folderCounts.drafts > 0 && (
-              <span className="ml-auto text-xs text-slate-400 font-medium">
-                {folderCounts.drafts}
-              </span>
-            )}
-          </button>
-
-          {/* Sent */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectFolderTag?.(null);
-              onSelectFolder("sent");
-            }}
-            className={cn(
-              "group relative w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14px] transition-colors text-left",
-              selectedFolder === "sent" && !activeFolderTag
-                ? "text-slate-900 bg-slate-50/80 font-semibold"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50/60 font-medium",
-            )}
-          >
-            {selectedFolder === "sent" && !activeFolderTag && (
-              <span className="absolute -left-1 sm:-left-2 top-1/2 -translate-y-1/2 w-1.5 h-7 bg-blue-600 rounded-r-full" />
-            )}
-            <Send
-              className={cn(
-                "size-5 transition-colors shrink-0",
-                selectedFolder === "sent" && !activeFolderTag
-                  ? "text-blue-600"
-                  : "text-slate-400 group-hover:text-slate-600",
-              )}
-            />
-            <span className="truncate">Sent</span>
-            {folderCounts.sent > 0 && (
-              <span className="ml-auto text-xs text-slate-400 font-medium">
-                {folderCounts.sent}
-              </span>
-            )}
-          </button>
-
-          {/* Trash */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectFolderTag?.(null);
-              onSelectFolder("failed");
-            }}
-            className={cn(
-              "group relative w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14px] transition-colors text-left",
-              selectedFolder === "failed" && !activeFolderTag
-                ? "text-slate-900 bg-slate-50/80 font-semibold"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-50/60 font-medium",
-            )}
-          >
-            {selectedFolder === "failed" && !activeFolderTag && (
-              <span className="absolute -left-1 sm:-left-2 top-1/2 -translate-y-1/2 w-1.5 h-7 bg-blue-600 rounded-r-full" />
-            )}
-            <Trash2
-              className={cn(
-                "size-5 transition-colors shrink-0",
-                selectedFolder === "failed" && !activeFolderTag
-                  ? "text-blue-600"
-                  : "text-slate-400 group-hover:text-slate-600",
-              )}
-            />
-            <span className="truncate">Trash</span>
-          </button>
-
-          {/* More */}
+          {/* More Mailboxes */}
           <button
             type="button"
             onClick={() => setIsMoreOpen((v) => !v)}
-            className="group w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[14px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50/60 transition-colors text-left"
+            className="group w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13.5px] font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors text-left cursor-pointer"
           >
-            <div className="flex items-center gap-3.5">
-              <LayoutGrid className="size-5 text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
+            <span className="flex items-center gap-3">
+              <Layers className="size-4 text-slate-400 dark:text-zinc-500 group-hover:text-slate-700 dark:group-hover:text-zinc-300 shrink-0" />
               <span>More</span>
-            </div>
+            </span>
             <ChevronDown
               className={cn(
-                "size-4 text-slate-400 transition-transform duration-200",
+                "size-3.5 text-slate-400 dark:text-zinc-500 transition-transform duration-150",
                 isMoreOpen && "rotate-180",
               )}
             />
           </button>
 
-          {/* Expanded More mailboxes */}
           {isMoreOpen && (
-            <div className="pl-9 pr-2 py-1 space-y-1 animate-in fade-in slide-in-from-top-1 duration-150">
+            <div className="pl-7 pr-1 py-1 space-y-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -284,14 +168,16 @@ export function EmailFolderSidebar({
                   onSelectFolder("booking");
                 }}
                 className={cn(
-                  "w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between",
-                  selectedFolder === "booking"
-                    ? "bg-blue-50 text-blue-700 font-semibold"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-50",
+                  "w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between cursor-pointer",
+                  selectedFolder === "booking" && !activeFolderTag
+                    ? "bg-slate-100 dark:bg-white/[0.08] text-slate-950 dark:text-white font-semibold"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/[0.04]",
                 )}
               >
-                <span>Booking Emails</span>
-                <span className="text-[11px] text-slate-400">{folderCounts.booking}</span>
+                <span className="truncate">Booking Emails</span>
+                <span className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500">
+                  {folderCounts.booking}
+                </span>
               </button>
               <button
                 type="button"
@@ -300,72 +186,61 @@ export function EmailFolderSidebar({
                   onSelectFolder("pending");
                 }}
                 className={cn(
-                  "w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between",
-                  selectedFolder === "pending"
-                    ? "bg-blue-50 text-blue-700 font-semibold"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-50",
+                  "w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between cursor-pointer",
+                  selectedFolder === "pending" && !activeFolderTag
+                    ? "bg-slate-100 dark:bg-white/[0.08] text-slate-950 dark:text-white font-semibold"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/[0.04]",
                 )}
               >
-                <span>Pending Outbox</span>
-                <span className="text-[11px] text-slate-400">{folderCounts.pending}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectFolderTag?.(null);
-                  onSelectFolder("system");
-                }}
-                className={cn(
-                  "w-full text-left px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-between",
-                  selectedFolder === "system"
-                    ? "bg-blue-50 text-blue-700 font-semibold"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-50",
-                )}
-              >
-                <span>System Audits</span>
-                <span className="text-[11px] text-slate-400">{folderCounts.system}</span>
+                <span className="flex items-center gap-1.5 truncate">
+                  <Clock className="size-3 shrink-0" />
+                  Pending Outbox
+                </span>
+                <span className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500">
+                  {folderCounts.pending}
+                </span>
               </button>
             </div>
           )}
         </nav>
 
-        {/* 3. Folders Section */}
-        <div className="pt-2 space-y-2.5">
-          <div className="flex items-center justify-between px-3.5">
-            <h3 className="text-[15px] font-bold text-slate-900 tracking-tight">Folders</h3>
+        {/* Smart Labels / Folders Section */}
+        <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
+          <div className="flex items-center justify-between px-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+              Labels
+            </h3>
             <button
               type="button"
               onClick={() => setIsAddingFolder((v) => !v)}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shadow-2xs"
+              title="Add Label"
+              className="p-1 rounded-lg text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              <Plus className="size-3" />
-              <span>Add</span>
+              <Plus className="size-3.5" />
             </button>
           </div>
 
-          {/* Quick Add Folder input */}
           {isAddingFolder && (
-            <div className="px-3.5 py-2 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center gap-2">
+            <div className="px-2 py-1.5 bg-slate-50 dark:bg-[#161922] rounded-xl border border-slate-200/80 dark:border-white/10 flex items-center gap-1.5">
               <input
                 type="text"
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleAddFolder()}
-                placeholder="Folder name..."
+                placeholder="Label name..."
                 autoFocus
-                className="flex-1 text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 min-w-0 text-xs bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 rounded-lg px-2 py-1 text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddFolder}
-                className="p-1 rounded-md bg-blue-600 text-white hover:bg-blue-700"
+                className="p-1 rounded-md bg-slate-950 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 cursor-pointer shrink-0"
               >
                 <Check className="size-3" />
               </button>
             </div>
           )}
 
-          {/* Custom Folders list matching the reference design */}
           <div className="space-y-0.5">
             {customFolders.map((folder) => {
               const isSelected = activeFolderTag === folder.id;
@@ -377,31 +252,26 @@ export function EmailFolderSidebar({
                     onSelectFolderTag?.(isSelected ? null : folder.id);
                   }}
                   className={cn(
-                    "group w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14px] font-medium transition-colors text-left",
+                    "group w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] transition-colors text-left cursor-pointer",
                     isSelected
-                      ? "bg-slate-100 text-slate-900 font-semibold"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50/60",
+                      ? "bg-slate-100 dark:bg-white/[0.08] text-slate-950 dark:text-white font-semibold"
+                      : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/[0.04] font-medium",
                   )}
                 >
-                  <Folder className={cn("size-5 shrink-0", folder.color)} />
+                  <Folder
+                    className={cn(
+                      "size-4 shrink-0",
+                      isSelected
+                        ? "text-slate-950 dark:text-white"
+                        : "text-slate-400 dark:text-zinc-500 group-hover:text-slate-600 dark:group-hover:text-zinc-300",
+                    )}
+                  />
                   <span className="truncate">{folder.name}</span>
                 </button>
               );
             })}
           </div>
         </div>
-      </div>
-
-      {/* 4. Large Compose Button at Bottom */}
-      <div className="pt-8 px-1 pb-2">
-        <button
-          type="button"
-          onClick={onOpenCompose}
-          className="w-full py-3.5 px-5 rounded-2xl bg-[#FF334B] hover:bg-[#F2243C] text-white text-[15px] font-bold flex items-center justify-center gap-2.5 shadow-md shadow-red-500/20 active:scale-[0.99] transition-all cursor-pointer"
-        >
-          <PenSquare className="size-4 text-white stroke-[2.5]" />
-          <span>Compose</span>
-        </button>
       </div>
     </aside>
   );

@@ -179,7 +179,7 @@ export function FileThumbnailIcon({
     return (
       <div
         className={cn(
-          "relative overflow-hidden shrink-0 border border-slate-200/90 bg-slate-100 shadow-xs group/thumb select-none flex items-center justify-center",
+          "relative overflow-hidden shrink-0 border border-slate-200/90 dark:border-white/10 bg-slate-100 dark:bg-[#161922] shadow-xs group/thumb select-none flex items-center justify-center",
           sizeClasses[size],
           className,
         )}
@@ -239,12 +239,12 @@ export function FileThumbnailIcon({
       <div
         className={cn(
           "relative shrink-0 flex items-center justify-center font-bold text-white shadow-xs select-none",
-          "bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 ring-1 ring-emerald-500/30",
+          "bg-gradient-to-br from-emerald-500 via-emerald-600 to-emerald-700 ring-1 ring-emerald-500/30",
           sizeClasses[size],
           className,
         )}
       >
-        <div className="absolute top-0 right-0 border-t-[5px] border-r-[5px] border-t-white/30 border-r-teal-800 rounded-bl-xs" />
+        <div className="absolute top-0 right-0 border-t-[5px] border-r-[5px] border-t-white/30 border-r-emerald-800 rounded-bl-xs" />
         <div className="flex flex-col items-center justify-center">
           <Receipt className={iconSizes[size]} />
           {(size === "lg" || size === "xl") && (
@@ -320,7 +320,7 @@ export function FileThumbnailIcon({
         <div
           className={cn(
             "relative shrink-0 flex items-center justify-center font-bold text-white shadow-xs select-none",
-            "bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 ring-1 ring-emerald-500/25",
+            "bg-gradient-to-br from-emerald-500 via-emerald-600 to-emerald-700 ring-1 ring-emerald-500/25",
             sizeClasses[size],
             className,
           )}
@@ -461,16 +461,6 @@ function getFileTypeFromExt(ext: string): string {
   }
 }
 
-function getFallbackImageUrl(name: string): string | null {
-  const lower = name.toLowerCase();
-  if (lower.includes("packing") || lower.includes("cargo") || lower.includes("loading")) {
-    return "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=300&auto=format&fit=crop&q=80";
-  }
-  if (lower.includes("container") || lower.includes("ship") || lower.includes("port")) {
-    return "https://images.unsplash.com/photo-1578575437130-527eed3abbec?w=300&auto=format&fit=crop&q=80";
-  }
-  if (lower.includes("inspection") || lower.includes("factory") || lower.includes("warehouse")) {
-    return "https://images.unsplash.com/photo-1553413077-190dd305871c?w=300&auto=format&fit=crop&q=80";
-  }
-  return "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=300&auto=format&fit=crop&q=80";
+function getFallbackImageUrl(_name: string): string | null {
+  return null;
 }

@@ -15,7 +15,6 @@ import {
   File,
   Loader2,
   Ship,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -32,6 +31,7 @@ import { extractCutOffDeadlinesOnly } from "@/lib/document-attachment-service";
 import { extractMovementNumber } from "@/lib/movement-lifecycle";
 import { notifyMovementActivity } from "@/lib/notification-service";
 import { supabase } from "@/lib/supabase";
+import { saveOriginalDocumentBlob } from "@/lib/client-document-store";
 
 interface UploadDocumentModalProps {
   open: boolean;
@@ -141,6 +141,7 @@ export function UploadDocumentModal({
 
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const isUploadingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const movementDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -300,6 +301,8 @@ export function UploadDocumentModal({
       return;
     }
 
+    if (isUploading || isUploadingRef.current) return;
+
     if (!selectedFile) {
       toast.error("Please select a file to upload");
       return;
@@ -315,6 +318,7 @@ export function UploadDocumentModal({
       return;
     }
 
+    isUploadingRef.current = true;
     setIsUploading(true);
 
     try {
@@ -398,6 +402,31 @@ export function UploadDocumentModal({
         },
       };
 
+      // Persist raw original file binary into IndexedDB for instant 100% authentic download
+      await saveOriginalDocumentBlob(
+        uploadedDriveFile.id,
+        selectedFile,
+        finalTitle,
+        selectedFile.type,
+      );
+      if (resData.storagePath) {
+        await saveOriginalDocumentBlob(
+          resData.storagePath,
+          selectedFile,
+          finalTitle,
+          selectedFile.type,
+        );
+      }
+      await saveOriginalDocumentBlob(finalTitle, selectedFile, finalTitle, selectedFile.type);
+      if (selectedFile.name !== finalTitle) {
+        await saveOriginalDocumentBlob(
+          selectedFile.name,
+          selectedFile,
+          finalTitle,
+          selectedFile.type,
+        );
+      }
+
       // If cut-off notice, sync movement cut-off schedule
       if (movementNum && documentType === "CUT_OFF_NOTICE") {
         const extracted = extractCutOffDeadlinesOnly(selectedFile.name);
@@ -452,6 +481,7 @@ export function UploadDocumentModal({
       console.error("[UploadDocumentModal] Error uploading document:", err);
       toast.error(`Failed to upload document: ${msg}`);
     } finally {
+      isUploadingRef.current = false;
       setIsUploading(false);
     }
   };
@@ -484,29 +514,29 @@ export function UploadDocumentModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-full sm:max-w-lg sm:rounded-2xl max-h-[92vh] overflow-y-auto p-0 border-0 shadow-2xl bg-white text-slate-900">
-        <DialogHeader className="p-5 sm:p-6 pb-3 border-b border-slate-100 space-y-1">
-          <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <div className="size-8 rounded-lg bg-blue-50 text-[#1D63ED] flex items-center justify-center shrink-0">
-              <Upload className="size-4 stroke-[2.5]" />
+      <DialogContent className="w-full sm:max-w-lg sm:rounded-2xl max-h-[92vh] overflow-y-auto p-0 border border-slate-200/90 dark:border-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100">
+        <DialogHeader className="p-5 sm:p-6 pb-4 border-b border-slate-200/80 dark:border-white/10 space-y-1 bg-white dark:bg-[#111318]">
+          <DialogTitle className="text-lg font-bold tracking-tight text-slate-950 dark:text-zinc-100 flex items-center gap-2.5">
+            <div className="size-8 rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100 flex items-center justify-center shrink-0">
+              <Upload className="size-4 stroke-[2.2]" />
             </div>
             <span>Upload Shipping Document</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
+          <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400">
             Upload PDF, Excel, Word, or images and link them directly to a live Movement Number.
           </DialogDescription>
         </DialogHeader>
 
-        {/* Tab Selection */}
-        <div className="px-5 sm:px-6 pt-3">
-          <div className="flex bg-slate-100 p-1 rounded-xl gap-1">
+        {/* Tab Selection (Pure white strip per Minimal UI preference) */}
+        <div className="px-5 sm:px-6 pt-3.5 bg-white dark:bg-[#111318]">
+          <div className="flex bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 p-1 rounded-xl gap-1">
             <button
               type="button"
               onClick={() => setTab("file")}
               className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 tab === "file"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                  : "bg-white dark:bg-transparent text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100"
               }`}
             >
               Document File
@@ -516,8 +546,8 @@ export function UploadDocumentModal({
               onClick={() => setTab("folder")}
               className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 tab === "folder"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                  : "bg-white dark:bg-transparent text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100"
               }`}
             >
               New Directory Folder
@@ -525,7 +555,10 @@ export function UploadDocumentModal({
           </div>
         </div>
 
-        <form onSubmit={handleUploadSubmit} className="p-5 sm:p-6 pt-3 space-y-4">
+        <form
+          onSubmit={handleUploadSubmit}
+          className="p-5 sm:p-6 pt-3.5 space-y-4 bg-white dark:bg-[#111318]"
+        >
           {tab === "file" ? (
             <>
               {/* File Dropzone or Selected File Preview */}
@@ -535,10 +568,10 @@ export function UploadDocumentModal({
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer ${
+                  className={`border border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer ${
                     isDragging
-                      ? "border-blue-500 bg-blue-50/50 scale-[0.99]"
-                      : "border-slate-200 hover:border-blue-400 bg-slate-50/50 hover:bg-blue-50/20"
+                      ? "border-slate-950 dark:border-white/40 bg-slate-50/50 dark:bg-white/[0.06] scale-[0.99]"
+                      : "border-slate-300 dark:border-white/15 hover:border-slate-950 dark:hover:border-white/30 bg-white dark:bg-[#161922]"
                   }`}
                 >
                   <input
@@ -548,27 +581,27 @@ export function UploadDocumentModal({
                     onChange={handleFileInputChange}
                     className="hidden"
                   />
-                  <div className="mx-auto size-12 rounded-full bg-blue-100/80 text-blue-600 flex items-center justify-center mb-3 shadow-2xs">
-                    <Upload className="size-6 stroke-[2]" />
+                  <div className="mx-auto size-11 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100 flex items-center justify-center mb-3">
+                    <Upload className="size-5 stroke-[2]" />
                   </div>
-                  <p className="text-xs font-bold text-slate-800">
-                    Click to browse or drag & drop document
+                  <p className="text-xs font-semibold text-slate-950 dark:text-zinc-100">
+                    Click to browse or drag &amp; drop document
                   </p>
-                  <p className="text-[11px] text-slate-500 mt-1">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
                     Supports PDF, Excel (.xlsx, .csv), Word (.docx), and Images (up to 50 MB)
                   </p>
                 </div>
               ) : (
-                <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 flex items-center justify-between gap-3">
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="size-10 rounded-xl bg-white border border-blue-100 flex items-center justify-center shadow-2xs shrink-0">
+                    <div className="size-10 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
                       {renderFileIcon(selectedFile.name.split(".").pop() || "")}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">
+                      <p className="text-xs font-semibold text-slate-950 dark:text-zinc-100 truncate">
                         {selectedFile.name}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
                         {(selectedFile.size / 1024).toFixed(1)} KB &bull; Ready for upload
                       </p>
                     </div>
@@ -580,7 +613,7 @@ export function UploadDocumentModal({
                       setDocumentName("");
                       setDetectedTag(null);
                     }}
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white transition-all cursor-pointer"
+                    className="p-1.5 rounded-lg text-slate-400 dark:text-zinc-500 hover:text-slate-950 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-all cursor-pointer"
                     title="Change file"
                   >
                     <X className="size-4" />
@@ -593,16 +626,18 @@ export function UploadDocumentModal({
                 <div className="space-y-3.5 pt-1 animate-in fade-in-50 duration-150">
                   {/* Document Name */}
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
                       <span>Document Title / Name</span>
-                      <span className="text-[11px] font-normal text-slate-400">Editable label</span>
+                      <span className="text-[11px] font-normal text-slate-400 dark:text-zinc-500">
+                        Editable label
+                      </span>
                     </label>
                     <Input
                       type="text"
                       value={documentName}
                       onChange={(e) => setDocumentName(e.target.value)}
                       placeholder="e.g. Master Bill of Lading, Verified Cut-Off Notice"
-                      className="h-10 text-xs bg-white rounded-xl border-slate-200 focus-visible:ring-blue-500"
+                      className="h-9.5 text-xs bg-white dark:bg-[#161922] rounded-lg border-slate-200 dark:border-white/10 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus-visible:ring-slate-950/15 dark:focus-visible:ring-white/15 focus-visible:border-slate-950 dark:focus-visible:border-white/30"
                       required
                     />
                   </div>
@@ -610,10 +645,12 @@ export function UploadDocumentModal({
                   {/* Document Type Dropdown */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-slate-700">Document Type</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                        Document Type
+                      </label>
                       {detectedTag && (
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60">
-                          <Sparkles className="size-3 text-emerald-600" />
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md border border-emerald-200/80 dark:border-emerald-500/30">
+                          <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
                           Auto-detected: {detectedTag}
                         </span>
                       )}
@@ -621,10 +658,10 @@ export function UploadDocumentModal({
                     <select
                       value={documentType}
                       onChange={(e) => setDocumentType(e.target.value)}
-                      className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
+                      className="w-full h-9.5 px-3 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg text-xs font-medium text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 transition-all cursor-pointer"
                     >
                       {LOGISTICS_DOC_TYPES.map((t) => (
-                        <option key={t.id} value={t.id}>
+                        <option key={t.id} value={t.id} className="dark:bg-[#14171F]">
                           {t.label}
                         </option>
                       ))}
@@ -632,10 +669,10 @@ export function UploadDocumentModal({
                   </div>
 
                   {/* Movement Number Association Section */}
-                  <div className="space-y-2 pt-1 border-t border-slate-100">
+                  <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                        <Ship className="size-3.5 text-blue-600" />
+                      <label className="text-xs font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                        <Ship className="size-3.5 text-slate-700 dark:text-zinc-300" />
                         <span>Link to Movement Number</span>
                       </label>
                       {/* Save as Unassigned toggle */}
@@ -649,9 +686,9 @@ export function UploadDocumentModal({
                               setMovementDropdownOpen(false);
                             }
                           }}
-                          className="size-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          className="size-3.5 rounded border-slate-300 dark:border-white/20 accent-slate-950 dark:accent-white text-slate-950 dark:text-white focus:ring-slate-950 dark:focus:ring-white/20 cursor-pointer"
                         />
-                        <span className="text-[11px] font-medium text-slate-600">
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                           Save as Unassigned (link later)
                         </span>
                       </label>
@@ -662,43 +699,45 @@ export function UploadDocumentModal({
                         {/* Selector Trigger Input */}
                         <div
                           onClick={() => setMovementDropdownOpen((prev) => !prev)}
-                          className={`w-full h-10 px-3 bg-white border rounded-xl flex items-center justify-between cursor-pointer transition-all ${
+                          className={`w-full h-9.5 px-3 bg-white dark:bg-[#161922] border rounded-lg flex items-center justify-between cursor-pointer transition-all ${
                             movementDropdownOpen
-                              ? "border-blue-500 ring-2 ring-blue-500/20"
+                              ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
                               : selectedMovementNumber
-                                ? "border-slate-300 bg-blue-50/15"
-                                : "border-slate-200 hover:border-slate-300"
+                                ? "border-slate-300 dark:border-white/20 bg-white dark:bg-[#161922]"
+                                : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20"
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-xs font-bold text-blue-700 truncate">
+                            <span className="font-mono text-xs font-semibold text-slate-950 dark:text-zinc-100 truncate tabular-nums">
                               {selectedMovementNumber || (
-                                <span className="font-sans font-normal text-slate-400">
+                                <span className="font-sans font-normal text-slate-400 dark:text-zinc-500">
                                   Select or search Movement Number...
                                 </span>
                               )}
                             </span>
                           </div>
                           <ChevronDown
-                            className={`size-4 text-slate-400 transition-transform ${
-                              movementDropdownOpen ? "rotate-180 text-blue-600" : ""
+                            className={`size-4 text-slate-400 dark:text-zinc-500 transition-transform ${
+                              movementDropdownOpen
+                                ? "rotate-180 text-slate-950 dark:text-zinc-100"
+                                : ""
                             }`}
                           />
                         </div>
 
                         {/* Searchable Dropdown Popup */}
                         {movementDropdownOpen && (
-                          <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 space-y-1.5 max-h-60 overflow-y-auto animate-in fade-in-50 zoom-in-95 duration-100">
+                          <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white dark:bg-[#14171F] border border-slate-200 dark:border-white/12 rounded-xl shadow-xl dark:shadow-[0_18px_40px_rgba(0,0,0,0.65)] p-2 space-y-1.5 max-h-60 overflow-y-auto animate-in fade-in-50 zoom-in-95 duration-100">
                             {/* Filter input */}
                             <div className="relative">
-                              <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                              <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
                               <input
                                 type="text"
                                 value={movementSearch}
                                 onChange={(e) => setMovementSearch(e.target.value)}
                                 placeholder="Type movement number (e.g. NASH-BK-2026-6093)..."
                                 autoFocus
-                                className="w-full h-8 pl-8 pr-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                className="w-full h-8 pl-8 pr-2 text-xs bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-slate-950 dark:focus:ring-white/20 focus:border-slate-950 dark:focus:border-white/30"
                               />
                             </div>
 
@@ -720,17 +759,17 @@ export function UploadDocumentModal({
                                       setSelectedBookingId(null);
                                       setMovementDropdownOpen(false);
                                     }}
-                                    className="w-full text-left p-2 rounded-lg bg-blue-50 hover:bg-blue-100/70 border border-blue-200 text-xs font-bold text-blue-700 flex items-center justify-between cursor-pointer"
+                                    className="w-full text-left p-2 rounded-lg bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-950 dark:text-zinc-100 flex items-center justify-between cursor-pointer"
                                   >
                                     <span>Link to new: {movementSearch.trim().toUpperCase()}</span>
-                                    <span className="text-[10px] font-normal text-blue-600 bg-white px-1.5 py-0.5 rounded">
+                                    <span className="text-[10px] font-medium text-slate-700 dark:text-zinc-200 bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 px-1.5 py-0.5 rounded">
                                       Use Custom
                                     </span>
                                   </button>
                                 )}
 
                               {filteredMovements.length === 0 && !movementSearch.trim() ? (
-                                <p className="text-center py-4 text-xs text-slate-400">
+                                <p className="text-center py-4 text-xs text-slate-400 dark:text-zinc-500">
                                   No active movements found
                                 </p>
                               ) : (
@@ -745,24 +784,24 @@ export function UploadDocumentModal({
                                         setSelectedBookingId(m.id || null);
                                         setMovementDropdownOpen(false);
                                       }}
-                                      className={`w-full text-left p-2 rounded-xl flex items-center justify-between text-xs transition-colors cursor-pointer ${
+                                      className={`w-full text-left p-2 rounded-lg flex items-center justify-between text-xs transition-colors cursor-pointer ${
                                         isSelected
-                                          ? "bg-blue-50 text-blue-900 font-bold"
-                                          : "hover:bg-slate-50 text-slate-700"
+                                          ? "bg-slate-100 dark:bg-white/10 text-slate-950 dark:text-zinc-100 font-semibold"
+                                          : "hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-300"
                                       }`}
                                     >
                                       <div className="flex flex-col min-w-0 pr-2">
-                                        <span className="font-mono text-xs font-bold text-slate-900 truncate">
+                                        <span className="font-mono text-xs font-semibold text-slate-950 dark:text-zinc-100 truncate tabular-nums">
                                           {m.movementNumber}
                                         </span>
                                         {m.route && (
-                                          <span className="text-[10.5px] text-slate-500 font-normal truncate">
+                                          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 font-normal truncate">
                                             {m.route}
                                           </span>
                                         )}
                                       </div>
                                       {isSelected && (
-                                        <Check className="size-4 text-blue-600 shrink-0" />
+                                        <Check className="size-4 text-slate-950 dark:text-zinc-100 shrink-0" />
                                       )}
                                     </button>
                                   );
@@ -773,8 +812,8 @@ export function UploadDocumentModal({
                         )}
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 text-xs text-amber-900 flex items-center gap-2">
-                        <HelpCircle className="size-4 text-amber-600 shrink-0" />
+                      <div className="rounded-lg border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                        <HelpCircle className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
                         <span className="text-[11px] leading-tight">
                           This document will be saved in your <strong>Unassigned</strong> folder.
                           You can link it to any movement with 1-click anytime.
@@ -787,33 +826,35 @@ export function UploadDocumentModal({
             </>
           ) : (
             /* Folder Creation Tab */
-            <div className="space-y-3">
-              <label className="text-xs font-semibold text-slate-700">Folder Name</label>
+            <div className="space-y-2.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                Folder Name
+              </label>
               <Input
                 type="text"
                 value={folderName}
                 onChange={(e) => setFolderName(e.target.value)}
                 placeholder="e.g. Export Shipping Documents 2026"
-                className="h-10 text-xs bg-white rounded-xl"
+                className="h-9.5 text-xs bg-white dark:bg-[#161922] rounded-lg border-slate-200 dark:border-white/10 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus-visible:ring-slate-950/15 dark:focus-visible:ring-white/15 focus-visible:border-slate-950 dark:focus-visible:border-white/30"
                 autoFocus
               />
             </div>
           )}
 
           {/* Action Buttons */}
-          <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+          <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-200/80 dark:border-white/10">
             <button
               type="button"
               onClick={() => onOpenChange(false)}
               disabled={isUploading}
-              className="h-9 px-4 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="h-9.5 px-4 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isUploading || (tab === "file" && !selectedFile)}
-              className="inline-flex h-9 items-center gap-2 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-bold text-white shadow-xs transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
+              className="inline-flex h-9.5 items-center gap-2 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-xs font-semibold text-white dark:text-slate-950 transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
             >
               {isUploading ? (
                 <>

@@ -124,7 +124,7 @@ export const LIFECYCLE_STAGES: LifecycleStageConfig[] = [
     shortLabel: "Dispatched",
     description: "Container trailer departed warehouse gate; en route to port of loading.",
     stepNumber: 6,
-    badgeClass: "border-teal-500/20 bg-teal-500/10 text-teal-700 dark:text-teal-300",
+    badgeClass: "border-slate-900/15 dark:border-white/15 bg-slate-900/8 dark:bg-white/[0.08] text-slate-900 dark:text-slate-100",
     iconName: "Truck",
     category: "dispatch",
     checklist: [
@@ -161,7 +161,7 @@ export const LIFECYCLE_STAGES: LifecycleStageConfig[] = [
     shortLabel: "Arrived",
     description: "Vessel berthed at destination port of discharge (POD).",
     stepNumber: 8,
-    badgeClass: "border-cyan-500/20 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
+    badgeClass: "border-slate-900/15 dark:border-white/15 bg-slate-900/8 dark:bg-white/[0.08] text-slate-900 dark:text-slate-100",
     iconName: "Anchor",
     category: "final",
     checklist: [

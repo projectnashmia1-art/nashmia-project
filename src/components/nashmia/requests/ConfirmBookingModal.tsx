@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, memo, FormEvent } from "react";
+import { useState, useEffect, useMemo, useRef, memo, FormEvent } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   Check,
@@ -55,7 +55,14 @@ const KNOWN_SHIPPING_LINES = [
   "Wan Hai Lines",
 ];
 
-export const ConfirmBookingModal = memo(function ConfirmBookingModal({
+export const ConfirmBookingModal = memo(function ConfirmBookingModal(
+  props: ConfirmBookingModalProps,
+) {
+  if (!props.isOpen || !props.bookingRequest) return null;
+  return <ConfirmBookingModalInner {...props} />;
+});
+
+const ConfirmBookingModalInner = memo(function ConfirmBookingModalInner({
   isOpen,
   onClose,
   bookingRequest,
@@ -94,6 +101,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
   // Validation & Submission State
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Success Screen State
@@ -376,6 +384,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
   // Submit Handler
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || isSubmittingRef.current) return;
     setErrorMessage(null);
 
     if (!bookingRequest) return;
@@ -420,6 +429,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const fwd =
@@ -594,6 +604,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
       setErrorMessage(msg);
       showPillToast.error(msg, "Confirmation Failed");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -608,35 +619,36 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !isSubmitting && !open && handleDismiss()}>
-      {/* Blurred background overlay & clean white modal card matching detail popup width */}
+      {/* Clean Minimal Modal Shell */}
       <DialogContent
         hideCloseButton
         className={cn(
-          "w-full sm:max-w-5xl xl:max-w-6xl !p-0 sm:!p-0 !border-0 sm:!border-0 overflow-hidden rounded-[24px] sm:rounded-[32px] bg-white shadow-[0_25px_70px_-15px_rgba(0,0,0,0.18)] text-slate-900 focus:outline-none",
+          "w-full sm:max-w-5xl xl:max-w-6xl !p-0 sm:!p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] text-slate-900 dark:text-zinc-100 focus:outline-none",
           "animate-in fade-in-0 zoom-in-95 duration-200",
         )}
       >
         {isSuccess && savedEntity ? (
-          /* ================= SUCCESS STATE WITH ANIMATED GREEN CHECKMARK ================= */
-          <div className="p-7 sm:p-8 flex flex-col items-center text-center space-y-5 animate-in fade-in-50 zoom-in-95 duration-300">
-            {/* Animated green checkmark circle */}
-            <div className="relative size-18 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 shadow-sm animate-in zoom-in-75 duration-300">
-              <div className="absolute inset-0 rounded-full bg-emerald-400/20 animate-ping opacity-75" />
-              <Check className="size-9 stroke-[3] text-emerald-600 relative z-10" />
+          /* ================= MINIMAL SUCCESS STATE ================= */
+          <div className="p-6 sm:p-8 flex flex-col items-center text-center space-y-5 bg-white dark:bg-[#111318] animate-in fade-in-50 zoom-in-95 duration-200">
+            <div className="size-14 rounded-2xl bg-slate-950 dark:bg-white flex items-center justify-center text-white dark:text-slate-950">
+              <Check className="size-7 stroke-[2.5]" />
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-xl font-bold tracking-tight text-slate-900">
-                Booking Confirmed!
+              <h3 className="text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100">
+                Booking Confirmed
               </h3>
-              <p className="text-xs sm:text-[13px] text-slate-500 max-w-sm">
-                Movement has been updated in Supabase and assigned to{" "}
-                <span className="font-semibold text-slate-800">{savedEntity.forwarderName}</span>.
+              <p className="text-xs sm:text-[13px] text-slate-500 dark:text-zinc-400 max-w-sm">
+                Movement has been updated and assigned to{" "}
+                <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                  {savedEntity.forwarderName}
+                </span>
+                .
               </p>
             </div>
 
-            {/* Movement Number Badge with Copy */}
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-mono font-bold text-slate-800">
+            {/* Movement Number Reference with Copy */}
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 text-xs font-mono font-semibold tabular-nums text-slate-900 dark:text-zinc-100">
               <span>{savedEntity.movementNumber}</span>
               <button
                 type="button"
@@ -646,11 +658,11 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                   toast.success("Movement number copied");
                   setTimeout(() => setCopiedCode(false), 2000);
                 }}
-                className="text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                className="text-slate-400 dark:text-zinc-500 hover:text-slate-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
                 title="Copy movement number"
               >
                 {copiedCode ? (
-                  <Check className="size-3.5 text-emerald-600" />
+                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                 ) : (
                   <Copy className="size-3.5" />
                 )}
@@ -658,47 +670,53 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
             </div>
 
             {/* Confirmation Summary Card */}
-            <div className="w-full rounded-2xl bg-white border border-slate-200/90 shadow-2xs p-4.5 text-left space-y-2.5 text-xs">
-              <div className="flex justify-between items-center text-slate-500">
+            <div className="w-full rounded-xl bg-white dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 p-4.5 text-left space-y-2.5 text-xs">
+              <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400">
                 <span>Forwarder</span>
-                <span className="font-semibold text-slate-800">{savedEntity.forwarderName}</span>
+                <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                  {savedEntity.forwarderName}
+                </span>
               </div>
-              <div className="flex justify-between items-center text-slate-500">
+              <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400">
                 <span>Agreed Rate</span>
-                <span className="font-semibold text-emerald-600">
+                <span className="font-semibold tabular-nums text-slate-950 dark:text-zinc-100">
                   {savedEntity.currency} {savedEntity.rate.toLocaleString()} / container
                 </span>
               </div>
-              <div className="flex justify-between items-center text-slate-500">
+              <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400">
                 <span>Vessel / Shipping Line</span>
-                <span className="font-semibold text-slate-800">
+                <span className="font-semibold text-slate-900 dark:text-zinc-100">
                   {savedEntity.vesselName} ({savedEntity.shippingLine})
                 </span>
               </div>
-              <div className="flex justify-between items-center text-slate-500">
+              <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400">
                 <span>Departure / Arrival (ETD / ETA)</span>
-                <span className="font-semibold text-slate-800">
+                <span className="font-semibold tabular-nums text-slate-900 dark:text-zinc-100">
                   {savedEntity.etd} → {savedEntity.eta}
                 </span>
               </div>
-              <div className="flex justify-between items-center text-slate-500">
+              <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400">
                 <span>Cargo Pickup Date</span>
-                <span className="font-semibold text-slate-800">{savedEntity.pickupDate}</span>
+                <span className="font-semibold tabular-nums text-slate-900 dark:text-zinc-100">
+                  {savedEntity.pickupDate}
+                </span>
               </div>
               {savedEntity.pickupAddress && (
-                <div className="flex justify-between items-center text-slate-500">
+                <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400">
                   <span>Pickup Facility</span>
-                  <span className="font-semibold text-slate-800 truncate max-w-[200px]">
+                  <span className="font-semibold text-slate-900 dark:text-zinc-100 truncate max-w-[200px]">
                     {savedEntity.pickupAddress}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between items-center text-slate-500 pt-1.5 border-t border-slate-200/50">
+              <div className="flex justify-between items-center text-slate-500 dark:text-zinc-400 pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
                 <span>Confirmation Email</span>
                 <span
                   className={cn(
                     "font-semibold inline-flex items-center gap-1",
-                    savedEntity.emailSent ? "text-emerald-600" : "text-slate-500",
+                    savedEntity.emailSent
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-slate-500 dark:text-zinc-400",
                   )}
                 >
                   {savedEntity.emailSent ? (
@@ -717,7 +735,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
               <button
                 type="button"
                 onClick={handleDismiss}
-                className="w-full h-11 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm rounded-full shadow-sm transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2"
+                className="w-full h-10 bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-950 font-semibold text-[13px] rounded-lg transition-colors active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
               >
                 Done
               </button>
@@ -725,54 +743,59 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
           </div>
         ) : (
           /* ================= MAIN FORM ================= */
-          <form onSubmit={handleSubmit} className="flex flex-col max-h-[88vh]">
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col max-h-[88vh] bg-white dark:bg-[#111318]"
+          >
             {/* Header: Title + Close Button */}
-            <div className="px-6 py-5 sm:px-8 sm:py-5 flex items-center justify-between border-b border-slate-100/90 shrink-0 bg-white">
+            <div className="px-6 py-4.5 sm:px-7 sm:py-5 flex items-center justify-between border-b border-slate-200/80 dark:border-white/10 shrink-0 bg-white dark:bg-[#111318]">
               <div>
-                <h2 className="text-lg sm:text-[20px] font-bold tracking-tight text-slate-900">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100">
                   Confirm Booking
                 </h2>
-                <p className="text-xs text-slate-400 mt-0.5">Movement #{movementNo}</p>
+                <p className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Movement #{movementNo}
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={handleDismiss}
                 aria-label="Close"
-                className="size-8.5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="size-8 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 <X className="size-4" />
               </button>
             </div>
 
             {/* Scrollable Form Body */}
-            <div className="px-6 sm:px-8 py-5 overflow-y-auto space-y-4.5 [scrollbar-width:thin] max-h-[calc(88vh-140px)]">
+            <div className="px-6 sm:px-7 py-5 bg-white dark:bg-[#0D1017] overflow-y-auto space-y-4.5 [scrollbar-width:thin] max-h-[calc(88vh-140px)]">
               {errorMessage && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
                   {errorMessage}
                 </div>
               )}
 
-              {/* 1. FORWARDER (Selectable White Cards in Responsive Grid) */}
+              {/* 1. FORWARDER (Selectable Cards in Responsive Grid) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                     Select Forwarder
                   </label>
                   {availableForwarders.length > 0 && (
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] font-medium tabular-nums text-slate-500 dark:text-zinc-400">
                       {availableForwarders.length} available
                     </span>
                   )}
                 </div>
 
                 {loadingForwarders ? (
-                  <div className="p-4 rounded-xl bg-white border border-slate-200/80 shadow-2xs flex items-center justify-center gap-2 text-xs text-slate-400">
-                    <Loader2 className="size-4 animate-spin text-[#0FA3B1]" />
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200/80 dark:border-white/10 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                    <Loader2 className="size-4 animate-spin text-slate-900 dark:text-zinc-100" />
                     <span>Loading available forwarders...</span>
                   </div>
                 ) : availableForwarders.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-white border border-slate-200/80 shadow-2xs text-center text-xs text-slate-500">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-500 dark:text-zinc-400">
                     No forwarders currently registered for this request.
                   </div>
                 ) : (
@@ -791,22 +814,22 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                           key={fwd.id}
                           onClick={() => handleSelectForwarder(fwd)}
                           className={cn(
-                            "relative p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between text-left bg-white",
+                            "relative p-3 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between text-left bg-white dark:bg-[#111318]",
                             isSelected
-                              ? "border-emerald-500 ring-2 ring-emerald-500/20 shadow-xs"
-                              : "border-slate-200/90 hover:border-slate-300 hover:shadow-xs shadow-2xs",
+                              ? "border-slate-950 dark:border-white ring-1 ring-slate-950 dark:ring-white"
+                              : "border-slate-200/90 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25",
                           )}
                         >
                           <div className="flex items-start justify-between gap-1.5">
                             <div className="min-w-0">
                               <span
-                                className="font-semibold text-xs text-slate-900 block truncate"
+                                className="font-semibold text-xs text-slate-950 dark:text-zinc-100 block truncate"
                                 title={fwd.forwarderName}
                               >
                                 {fwd.forwarderName}
                               </span>
                               <span
-                                className="text-[11px] text-slate-400 block truncate"
+                                className="text-[11px] text-slate-500 dark:text-zinc-400 block truncate"
                                 title={fwd.forwarderEmail}
                               >
                                 {fwd.forwarderEmail}
@@ -815,19 +838,19 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
 
                             <div
                               className={cn(
-                                "size-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 transition-colors",
+                                "size-4 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors",
                                 isSelected
-                                  ? "bg-emerald-500 border-emerald-500 text-white"
-                                  : "border-slate-300 bg-white",
+                                  ? "bg-slate-950 dark:bg-white border-slate-950 dark:border-white text-white dark:text-slate-950"
+                                  : "border-slate-300 dark:border-white/20 bg-white dark:bg-[#161922]",
                               )}
                             >
                               {isSelected && <Check className="size-2.5 stroke-[3]" />}
                             </div>
                           </div>
 
-                          <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                            <span className="text-slate-400">Quoted Rate</span>
-                            <span className="font-semibold text-slate-800">
+                          <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between text-[11px]">
+                            <span className="text-slate-500 dark:text-zinc-400">Quoted Rate</span>
+                            <span className="font-semibold tabular-nums text-slate-900 dark:text-zinc-100">
                               {quotedRate ? `$${quotedRate.toLocaleString()}` : "Pending"}
                             </span>
                           </div>
@@ -838,7 +861,9 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                 )}
 
                 {errors.forwarder && (
-                  <p className="text-[11px] text-rose-500 font-medium">{errors.forwarder}</p>
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                    {errors.forwarder}
+                  </p>
                 )}
               </div>
 
@@ -846,11 +871,11 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {/* FIELD: RATE */}
                 <div className="sm:col-span-2 lg:col-span-3 space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                     Agreed Rate (per container)
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                       <DollarSign className="size-4" />
                     </div>
                     <input
@@ -864,34 +889,38 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                       }}
                       placeholder="e.g. 2400"
                       className={cn(
-                        "w-full h-10 pl-8 pr-3 rounded-xl border text-xs sm:text-[13px] font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none transition-all shadow-2xs",
+                        "w-full h-10 pl-8 pr-3 rounded-lg border text-xs sm:text-[13px] font-semibold tabular-nums text-slate-900 dark:text-zinc-100 bg-white dark:bg-[#161922] placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors",
                         errors.rate
-                          ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                          : "border-slate-200 focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20",
+                          ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                          : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                       )}
                     />
                   </div>
                   {errors.rate && (
-                    <p className="text-[11px] text-rose-500 font-medium">{errors.rate}</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {errors.rate}
+                    </p>
                   )}
                 </div>
 
                 {/* FIELD: CURRENCY (Option Select) */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">Currency</label>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
+                    Currency
+                  </label>
                   <div className="relative">
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
-                      className="w-full h-10 px-3 pr-8 rounded-xl border border-slate-200 bg-white text-xs sm:text-[13px] font-bold text-slate-800 transition-all appearance-none cursor-pointer focus:outline-none focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20 shadow-2xs"
+                      className="w-full h-10 px-3 pr-8 rounded-lg border border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 bg-white dark:bg-[#161922] text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-zinc-100 transition-colors appearance-none cursor-pointer focus:outline-none focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
                     >
                       {["USD", "EUR", "GBP", "AED", "SAR", "CNY", "PKR", "INR"].map((c) => (
-                        <option key={c} value={c}>
+                        <option key={c} value={c} className="dark:bg-[#161922] dark:text-zinc-100">
                           {c}
                         </option>
                       ))}
                     </select>
-                    <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                       <ChevronDown className="size-4" />
                     </div>
                   </div>
@@ -903,14 +932,14 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                 {/* FIELD: SHIPPING LINE (Option Select with Custom Fallback) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700 block">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                       Shipping Line / Carrier
                     </label>
                     {isCustomShippingLine && (
                       <button
                         type="button"
                         onClick={() => setIsCustomShippingLine(false)}
-                        className="text-[11px] text-[#0FA3B1] hover:underline font-medium cursor-pointer"
+                        className="text-[11px] text-slate-900 dark:text-zinc-200 hover:underline font-medium cursor-pointer"
                       >
                         Choose from list
                       </button>
@@ -918,7 +947,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                   </div>
                   {isCustomShippingLine ? (
                     <div className="relative">
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                         <Building2 className="size-4" />
                       </div>
                       <input
@@ -931,17 +960,17 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                         }}
                         placeholder="Enter shipping line name"
                         className={cn(
-                          "w-full h-10 pl-9 pr-3 rounded-xl border bg-white text-xs sm:text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-2xs",
+                          "w-full h-10 pl-9 pr-3 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors",
                           errors.shippingLine
-                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                            : "border-slate-200 focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20",
+                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                            : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                         )}
                         autoFocus
                       />
                     </div>
                   ) : (
                     <div className="relative">
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                         <Building2 className="size-4" />
                       </div>
                       <select
@@ -957,43 +986,51 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                           }
                         }}
                         className={cn(
-                          "w-full h-10 pl-9 pr-8 rounded-xl border bg-white text-xs sm:text-[13px] font-medium text-slate-800 transition-all appearance-none cursor-pointer focus:outline-none focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20 shadow-2xs",
+                          "w-full h-10 pl-9 pr-8 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 transition-colors appearance-none cursor-pointer focus:outline-none focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                           errors.shippingLine
-                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                            : "border-slate-200",
+                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                            : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20",
                         )}
                       >
-                        <option value="" disabled>
+                        <option value="" disabled className="dark:bg-[#161922] dark:text-zinc-400">
                           Select Shipping Line
                         </option>
                         {shippingLineOptions.map((line) => (
-                          <option key={line} value={line}>
+                          <option
+                            key={line}
+                            value={line}
+                            className="dark:bg-[#161922] dark:text-zinc-100"
+                          >
                             {line}
                           </option>
                         ))}
-                        <option value="__CUSTOM__">+ Other / Enter Custom Shipping Line...</option>
+                        <option value="__CUSTOM__" className="dark:bg-[#161922] dark:text-zinc-100">
+                          + Other / Enter Custom Shipping Line...
+                        </option>
                       </select>
-                      <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                      <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                         <ChevronDown className="size-4" />
                       </div>
                     </div>
                   )}
                   {errors.shippingLine && (
-                    <p className="text-[11px] text-rose-500 font-medium">{errors.shippingLine}</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {errors.shippingLine}
+                    </p>
                   )}
                 </div>
 
                 {/* FIELD: VESSEL (Option Select with Custom Fallback) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-700 block">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                       Vessel Name
                     </label>
                     {isCustomVessel && (
                       <button
                         type="button"
                         onClick={() => setIsCustomVessel(false)}
-                        className="text-[11px] text-[#0FA3B1] hover:underline font-medium cursor-pointer"
+                        className="text-[11px] text-slate-900 dark:text-zinc-200 hover:underline font-medium cursor-pointer"
                       >
                         Choose from list
                       </button>
@@ -1001,7 +1038,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                   </div>
                   {isCustomVessel ? (
                     <div className="relative">
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                         <Ship className="size-4" />
                       </div>
                       <input
@@ -1013,17 +1050,17 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                         }}
                         placeholder="Enter vessel name"
                         className={cn(
-                          "w-full h-10 pl-9 pr-3 rounded-xl border bg-white text-xs sm:text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-2xs",
+                          "w-full h-10 pl-9 pr-3 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors",
                           errors.vesselName
-                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                            : "border-slate-200 focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20",
+                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                            : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                         )}
                         autoFocus
                       />
                     </div>
                   ) : (
                     <div className="relative">
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                         <Ship className="size-4" />
                       </div>
                       <select
@@ -1039,29 +1076,37 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                           }
                         }}
                         className={cn(
-                          "w-full h-10 pl-9 pr-8 rounded-xl border bg-white text-xs sm:text-[13px] font-medium text-slate-800 transition-all appearance-none cursor-pointer focus:outline-none focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20 shadow-2xs",
+                          "w-full h-10 pl-9 pr-8 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 transition-colors appearance-none cursor-pointer focus:outline-none focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                           errors.vesselName
-                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                            : "border-slate-200",
+                            ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                            : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20",
                         )}
                       >
-                        <option value="" disabled>
+                        <option value="" disabled className="dark:bg-[#161922] dark:text-zinc-400">
                           Select Vessel
                         </option>
                         {vesselOptions.map((v) => (
-                          <option key={v} value={v}>
+                          <option
+                            key={v}
+                            value={v}
+                            className="dark:bg-[#161922] dark:text-zinc-100"
+                          >
                             {v}
                           </option>
                         ))}
-                        <option value="__CUSTOM__">+ Other / Enter Custom Vessel...</option>
+                        <option value="__CUSTOM__" className="dark:bg-[#161922] dark:text-zinc-100">
+                          + Other / Enter Custom Vessel...
+                        </option>
                       </select>
-                      <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                      <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                         <ChevronDown className="size-4" />
                       </div>
                     </div>
                   )}
                   {errors.vesselName && (
-                    <p className="text-[11px] text-rose-500 font-medium">{errors.vesselName}</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {errors.vesselName}
+                    </p>
                   )}
                 </div>
               </div>
@@ -1070,7 +1115,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 {/* ETD */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                     Departure (ETD)
                   </label>
                   <input
@@ -1081,20 +1126,22 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                       if (errors.etd) setErrors((prev) => ({ ...prev, etd: "" }));
                     }}
                     className={cn(
-                      "w-full h-10 px-3.5 rounded-xl border bg-white text-xs sm:text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-2xs cursor-pointer",
+                      "w-full h-10 px-3 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] tabular-nums text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors cursor-pointer dark:[color-scheme:dark]",
                       errors.etd
-                        ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                        : "border-slate-200 focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20",
+                        ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                        : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                     )}
                   />
                   {errors.etd && (
-                    <p className="text-[11px] text-rose-500 font-medium">{errors.etd}</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {errors.etd}
+                    </p>
                   )}
                 </div>
 
                 {/* ETA */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                     Arrival (ETA)
                   </label>
                   <input
@@ -1105,20 +1152,24 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                       if (errors.eta) setErrors((prev) => ({ ...prev, eta: "" }));
                     }}
                     className={cn(
-                      "w-full h-10 px-3.5 rounded-xl border bg-white text-xs sm:text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-2xs cursor-pointer",
+                      "w-full h-10 px-3 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] tabular-nums text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors cursor-pointer dark:[color-scheme:dark]",
                       errors.eta
-                        ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                        : "border-slate-200 focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20",
+                        ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                        : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                     )}
                   />
                   {errors.eta && (
-                    <p className="text-[11px] text-rose-500 font-medium">{errors.eta}</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {errors.eta}
+                    </p>
                   )}
                 </div>
 
                 {/* FIELD: PICKUP DATE */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">Pickup Date</label>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
+                    Pickup Date
+                  </label>
                   <input
                     type="date"
                     value={pickupDate}
@@ -1127,14 +1178,16 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                       if (errors.pickupDate) setErrors((prev) => ({ ...prev, pickupDate: "" }));
                     }}
                     className={cn(
-                      "w-full h-10 px-3.5 rounded-xl border bg-white text-xs sm:text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-2xs cursor-pointer",
+                      "w-full h-10 px-3 rounded-lg border bg-white dark:bg-[#161922] text-xs sm:text-[13px] tabular-nums text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-colors cursor-pointer dark:[color-scheme:dark]",
                       errors.pickupDate
-                        ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
-                        : "border-slate-200 focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20",
+                        ? "border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-100 dark:focus:ring-rose-500/20"
+                        : "border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
                     )}
                   />
                   {errors.pickupDate && (
-                    <p className="text-[11px] text-rose-500 font-medium">{errors.pickupDate}</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {errors.pickupDate}
+                    </p>
                   )}
                 </div>
               </div>
@@ -1143,11 +1196,11 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* FIELD: PICKUP ADDRESS */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                     Pickup Address / Facility
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none">
                       <MapPin className="size-4" />
                     </div>
                     <input
@@ -1155,18 +1208,18 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                       value={pickupAddress}
                       onChange={(e) => setPickupAddress(e.target.value)}
                       placeholder="e.g. Warehouse 4, Felixstowe Port"
-                      className="w-full h-10 pl-9 pr-3.5 rounded-xl border border-slate-200 text-xs sm:text-[13px] text-slate-800 bg-white placeholder:text-slate-400 focus:outline-none focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20 transition-all shadow-2xs"
+                      className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 text-xs sm:text-[13px] text-slate-900 dark:text-zinc-100 bg-white dark:bg-[#161922] placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 transition-colors"
                     />
                   </div>
                 </div>
 
                 {/* FIELD: CARGO DETAILS */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-700 block">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
                     Cargo Details & Special Instructions
                   </label>
                   <div className="relative">
-                    <div className="absolute left-3 top-2.5 text-slate-400 pointer-events-none">
+                    <div className="absolute left-3 top-2.5 text-slate-400 dark:text-zinc-500 pointer-events-none">
                       <FileText className="size-4" />
                     </div>
                     <textarea
@@ -1174,7 +1227,7 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                       value={cargoDetails}
                       onChange={(e) => setCargoDetails(e.target.value)}
                       placeholder="e.g. 500 cartons commercial goods, palletized, keep dry..."
-                      className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-[13px] text-slate-800 bg-white placeholder:text-slate-400 focus:outline-none focus:border-[#0FA3B1] focus:ring-2 focus:ring-[#0FA3B1]/20 transition-all shadow-2xs resize-none"
+                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 text-xs sm:text-[13px] text-slate-900 dark:text-zinc-100 bg-white dark:bg-[#161922] placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 transition-colors resize-none"
                     />
                   </div>
                 </div>
@@ -1187,13 +1240,13 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
                     type="checkbox"
                     checked={sendConfirmationEmail}
                     onChange={(e) => setSendConfirmationEmail(e.target.checked)}
-                    className="mt-0.5 size-4 rounded-md border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    className="mt-0.5 size-4 rounded border-slate-300 dark:border-white/20 dark:bg-[#161922] accent-slate-950 dark:accent-white text-slate-950 focus:ring-slate-950 dark:focus:ring-white/20 cursor-pointer"
                   />
                   <div className="text-left">
-                    <span className="text-[13px] font-semibold text-slate-800 block">
+                    <span className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 block">
                       Send confirmation email to forwarder
                     </span>
-                    <span className="text-[11.5px] text-slate-400 block mt-0.5">
+                    <span className="text-[11.5px] text-slate-500 dark:text-zinc-400 block mt-0.5">
                       Transmits an official booking confirmation email via Gmail integration.
                     </span>
                   </div>
@@ -1201,13 +1254,13 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
               </div>
             </div>
 
-            {/* Bottom Buttons: Cancel & Confirm Booking (Clean & Flush) */}
-            <div className="px-6 py-4 sm:px-8 sm:py-4.5 border-t border-slate-100/90 flex items-center justify-end gap-3 bg-white shrink-0">
+            {/* Bottom Buttons: Cancel & Confirm Booking */}
+            <div className="px-6 py-3.5 sm:px-7 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 bg-white dark:bg-[#111318] shrink-0">
               <button
                 type="button"
                 onClick={handleDismiss}
                 disabled={isSubmitting}
-                className="px-5 py-2.5 text-sm font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer disabled:opacity-50"
+                className="h-9 px-4 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-[13px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1215,11 +1268,11 @@ export const ConfirmBookingModal = memo(function ConfirmBookingModal({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="h-11 px-7 rounded-full bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-white text-sm font-semibold shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                className="h-9 px-5 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 active:scale-[0.98] text-white dark:text-slate-950 text-[13px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 className="size-4 animate-spin text-white" />
+                    <Loader2 className="size-3.5 animate-spin" />
                     <span>Confirming...</span>
                   </>
                 ) : (

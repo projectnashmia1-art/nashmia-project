@@ -193,12 +193,12 @@ export function AddForwarderModal({
       <DialogContent
         hideCloseButton
         className={cn(
-          "w-full sm:max-w-[580px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-[28px] bg-white shadow-2xl focus:outline-none",
+          "w-full sm:max-w-[580px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-2xl max-sm:!rounded-t-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] focus:outline-none",
           isSuccess && "sm:max-w-[420px]",
         )}
       >
         {isSuccess ? (
-          <div className="p-4 sm:p-6 overflow-y-auto max-h-[88vh]">
+          <div className="p-4 sm:p-6 overflow-y-auto max-h-[88vh] bg-white dark:bg-[#111318]">
             <ResultSuccessView
               type="success"
               title={
@@ -219,26 +219,25 @@ export function AddForwarderModal({
             onSubmit={handleSubmit}
             className="flex flex-col h-full max-h-[90vh] overflow-hidden"
           >
-            {/* Minimal Circular Close Button */}
+            {/* Minimal Close Button */}
             <button
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="Close"
-              className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-full bg-slate-100 text-slate-400 transition-all hover:bg-slate-200 hover:text-slate-700 active:scale-95 cursor-pointer shadow-2xs"
+              className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-500 dark:text-zinc-400 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-zinc-100 active:scale-95 cursor-pointer"
             >
-              <X className="size-4 stroke-[2.5]" />
+              <X className="size-4 stroke-[2]" />
             </button>
 
-            {/* Clean Minimal Header (Matching Supplier Modal) */}
-            <DialogHeader className="p-5 sm:p-6 pb-3 sm:pb-4 border-b border-slate-100 shrink-0 bg-white space-y-1.5 text-left pr-10">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5F6] px-3 py-1 text-[11px] font-bold text-[#0FA3B1] w-fit">
-                <span className="size-1.5 rounded-full bg-[#0FA3B1]" />
+            {/* Clean Minimal Header */}
+            <DialogHeader className="p-5 sm:p-6 pb-3.5 sm:pb-4 border-b border-slate-200/80 dark:border-white/10 shrink-0 bg-white dark:bg-[#111318] space-y-1 text-left pr-12">
+              <p className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-zinc-400">
                 {editForwarder ? "Edit Forwarder Partner" : "Forwarder Partner"}
-              </div>
-              <DialogTitle className="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#0D1F3C]">
+              </p>
+              <DialogTitle className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100">
                 {editForwarder ? "Update Forwarder Profile" : "Register New Forwarder"}
               </DialogTitle>
-              <DialogDescription className="text-xs sm:text-[13px] font-medium text-slate-500">
+              <DialogDescription className="text-xs sm:text-[13px] text-slate-500 dark:text-zinc-400">
                 {editForwarder
                   ? "Modify booking agent credentials, contracted shipping lines, and direct contact channels."
                   : "Configure booking agent details, contact channels, and contracted shipping lines."}
@@ -246,11 +245,11 @@ export function AddForwarderModal({
             </DialogHeader>
 
             {/* SCROLLABLE FORM INPUTS */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4 [scrollbar-width:thin]">
+            <div className="flex-1 overflow-y-auto bg-white dark:bg-[#0D1017] px-5 sm:px-6 py-4 space-y-4 [scrollbar-width:thin]">
               {/* Row 1: Name & Country */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Forwarder / Company Name <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -261,17 +260,17 @@ export function AddForwarderModal({
                       if (errors.name) setErrors((prev) => ({ ...prev, name: "" }));
                     }}
                     placeholder="e.g. Apex Global Forwarding"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                   />
                   {errors.name && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.name}</span>
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <LifecycleDropdownSelect
                     label="Country / Primary Hub"
                     value={country}
@@ -283,16 +282,16 @@ export function AddForwarderModal({
                       }),
                     )}
                     placeholder="Select Country"
-                    activeColor="teal"
-                    triggerClassName="h-11 w-full text-sm sm:text-[13px] bg-slate-50/60"
+                    activeColor="slate"
+                    triggerClassName="h-10 w-full rounded-lg text-sm sm:text-[13px] bg-white dark:bg-[#161922] hover:border-slate-300 dark:hover:border-white/20"
                   />
                 </div>
               </div>
 
               {/* Row 2: Contact Person & Role */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Contact Person <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -304,18 +303,18 @@ export function AddForwarderModal({
                         setErrors((prev) => ({ ...prev, contactPerson: "" }));
                     }}
                     placeholder="e.g. David Sterling"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                   />
                   {errors.contactPerson && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.contactPerson}</span>
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Designation / Role
                   </label>
                   <input
@@ -323,15 +322,15 @@ export function AddForwarderModal({
                     value={contactRole}
                     onChange={(e) => setContactRole(e.target.value)}
                     placeholder="e.g. Senior Booking Agent"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Row 3: Email & WhatsApp / Phone */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     Direct Email <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -342,18 +341,18 @@ export function AddForwarderModal({
                       if (errors.email) setErrors((prev) => ({ ...prev, email: "" }));
                     }}
                     placeholder="booking@forwarder.com"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                   />
                   {errors.email && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.email}</span>
                     </p>
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                     WhatsApp / Phone <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -364,10 +363,10 @@ export function AddForwarderModal({
                       if (errors.whatsapp) setErrors((prev) => ({ ...prev, whatsapp: "" }));
                     }}
                     placeholder="+44 20 7946 0912"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium tabular-nums text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                   />
                   {errors.whatsapp && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.whatsapp}</span>
                     </p>
@@ -376,15 +375,15 @@ export function AddForwarderModal({
               </div>
 
               {/* Row 4: Contracted Shipping Lines */}
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <div className="space-y-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-3.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[12px] font-semibold text-slate-700">
+                  <label className="text-[12px] font-semibold text-slate-800 dark:text-zinc-200">
                     Contracted Shipping Lines <span className="text-rose-500">*</span>
                   </label>
                   <button
                     type="button"
                     onClick={handleSelectAllLines}
-                    className="text-[11px] font-bold text-[#0FA3B1] hover:underline cursor-pointer"
+                    className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-zinc-100 hover:underline cursor-pointer tabular-nums"
                   >
                     Select All ({ALL_SHIPPING_LINES.length})
                   </button>
@@ -398,10 +397,10 @@ export function AddForwarderModal({
                         type="button"
                         onClick={() => toggleShippingLine(line)}
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
+                          "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                           isSelected
-                            ? "border-[#0FA3B1] bg-[#E8F5F6] text-[#0FA3B1] shadow-2xs ring-1 ring-[#0FA3B1]/20"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50",
+                            ? "border-slate-950 dark:border-white bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                            : "border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-600 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/20 hover:text-slate-900 dark:hover:text-zinc-100",
                         )}
                       >
                         {isSelected && <Check className="size-3 stroke-[2.5]" />}
@@ -411,7 +410,7 @@ export function AddForwarderModal({
                   })}
                 </div>
                 {errors.shippingLines && (
-                  <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 pt-0.5">
                     <AlertCircle className="size-3 shrink-0" />
                     <span>{errors.shippingLines}</span>
                   </p>
@@ -419,8 +418,8 @@ export function AddForwarderModal({
               </div>
 
               {/* Row 5: Notes */}
-              <div className="space-y-1">
-                <label className="text-[12px] font-semibold text-slate-600">
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-slate-700 dark:text-zinc-300">
                   Operational Notes (Optional)
                 </label>
                 <input
@@ -428,27 +427,29 @@ export function AddForwarderModal({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="e.g. Preferred for MSC UK-Pakistan routes with guaranteed space."
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
                 />
               </div>
 
               {/* Row 6: Status Switch */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-3.5">
                 <div>
-                  <p className="text-[12px] font-bold text-slate-800">Forwarder Status</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100">
+                    Forwarder Status
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Active partners receive automated quotation requests and booking orders
                   </p>
                 </div>
-                <div className="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-full self-start sm:self-auto">
+                <div className="inline-flex items-center gap-0.5 bg-slate-100 dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 p-0.5 rounded-lg self-start sm:self-auto">
                   <button
                     type="button"
                     onClick={() => setStatus("Active")}
                     className={cn(
-                      "rounded-full px-3 py-1 text-[11.5px] font-bold transition-all cursor-pointer",
+                      "rounded-md px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
                       status === "Active"
-                        ? "bg-white text-emerald-700 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900",
+                        ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                        : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100",
                     )}
                   >
                     Active
@@ -457,10 +458,10 @@ export function AddForwarderModal({
                     type="button"
                     onClick={() => setStatus("Inactive")}
                     className={cn(
-                      "rounded-full px-3 py-1 text-[11.5px] font-bold transition-all cursor-pointer",
+                      "rounded-md px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
                       status === "Inactive"
-                        ? "bg-white text-slate-800 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900",
+                        ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                        : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100",
                     )}
                   >
                     Inactive
@@ -470,19 +471,19 @@ export function AddForwarderModal({
             </div>
 
             {/* STICKY ACTION FOOTER */}
-            <div className="p-4 sm:p-5 sm:py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0">
+            <div className="px-5 sm:px-6 py-3.5 bg-white dark:bg-[#111318] border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="h-10 px-4 rounded-full text-[13px] font-semibold text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 transition-colors cursor-pointer"
+                className="h-9 px-4 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-[13px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#009EE2] hover:bg-[#0089c7] px-5 sm:px-6 text-[13px] font-bold text-white shadow-md shadow-[#009EE2]/20 transition-all active:scale-[0.98] cursor-pointer"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 px-4 sm:px-5 text-[13px] font-semibold text-white dark:text-slate-950 transition-colors active:scale-[0.98] cursor-pointer"
               >
-                <Plus className="size-3.5 stroke-[2.5]" />
+                <Plus className="size-3.5 stroke-[2.25]" />
                 <span>{editForwarder ? "Save Changes" : "Register Forwarder"}</span>
               </button>
             </div>

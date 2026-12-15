@@ -12,7 +12,7 @@
  */
 
 import type { NotificationItem } from "./notifications-context";
-import { supabase, isSupabaseConfigured } from "./supabase";
+import { supabase, isSupabaseConfigured, getServerSupabaseClient } from "./supabase";
 import { safeInsertNotification, safeUuid } from "./supabase-services";
 import {
   saveDriveDocument,
@@ -612,19 +612,41 @@ export function buildNormalizedDeadlines(dates: MovementCutOffDates): MovementCu
 
   const nowIso = new Date().toISOString();
 
-  const rawDeadlines =
-    (Array.isArray(dates.deadlines) && dates.deadlines.length > 0 && dates.deadlines) ||
-    (Array.isArray((dates as any).cut_off_deadlines) &&
-      (dates as any).cut_off_deadlines.length > 0 &&
-      (dates as any).cut_off_deadlines) ||
-    (Array.isArray((dates as any).cutOffDeadlines) &&
-      (dates as any).cutOffDeadlines.length > 0 &&
-      (dates as any).cutOffDeadlines);
+  type RawDeadlineInput = {
+    type?: string;
+    dateTime?: string;
+    date?: string;
+    time?: string;
+    in?: string;
+    cutoffType?: string;
+    cutoff_type?: string;
+    normalizedDate?: string | null;
+    cutoffDate?: string | null;
+    cutoff_date?: string | null;
+    originalExtractedText?: string;
+    original_extracted_text?: string;
+    raw?: string;
+    [key: string]: unknown;
+  };
+  const datesExtras = dates as MovementCutOffDates & {
+    cut_off_deadlines?: RawDeadlineInput[];
+    cutOffDeadlines?: RawDeadlineInput[];
+  };
+  const rawDeadlines: RawDeadlineInput[] | false =
+    (Array.isArray(dates.deadlines) &&
+      dates.deadlines.length > 0 &&
+      (dates.deadlines as unknown as RawDeadlineInput[])) ||
+    (Array.isArray(datesExtras.cut_off_deadlines) &&
+      datesExtras.cut_off_deadlines.length > 0 &&
+      datesExtras.cut_off_deadlines) ||
+    (Array.isArray(datesExtras.cutOffDeadlines) &&
+      datesExtras.cutOffDeadlines.length > 0 &&
+      datesExtras.cutOffDeadlines);
 
   if (rawDeadlines && rawDeadlines.length > 0) {
-    return rawDeadlines.map((d: any) => {
+    return rawDeadlines.map((d: RawDeadlineInput) => {
       const base = enrich(
-        d.type,
+        String(d.type || ""),
         d.dateTime || `${d.date || ""} ${d.time || ""}`,
         d.date,
         d.time,
@@ -801,17 +823,35 @@ export function buildNormalizedDeadlines(dates: MovementCutOffDates): MovementCu
 }
 
 const serverCutOffsRegistry: Record<string, MovementCutOffDates> = {};
+let clientCutOffsRegistryCache: Record<string, MovementCutOffDates> | null = null;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (!e.key || e.key === MOVEMENT_CUTOFFS_STORAGE_KEY) {
+      clientCutOffsRegistryCache = null;
+    }
+  });
+  window.addEventListener("nashmia_movement_cutoff_updated", () => {
+    clientCutOffsRegistryCache = null;
+  });
+}
 
 /**
  * Gets all movement cut-offs from the persistent registry.
  */
 function getCutOffsRegistry(): Record<string, MovementCutOffDates> {
   if (typeof window === "undefined") return serverCutOffsRegistry;
+  if (clientCutOffsRegistryCache) return clientCutOffsRegistryCache;
   try {
     const raw = localStorage.getItem(MOVEMENT_CUTOFFS_STORAGE_KEY);
-    if (!raw) return serverCutOffsRegistry;
+    if (!raw) {
+      clientCutOffsRegistryCache = {};
+      return clientCutOffsRegistryCache;
+    }
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : serverCutOffsRegistry;
+    clientCutOffsRegistryCache =
+      parsed && typeof parsed === "object" ? (parsed as Record<string, MovementCutOffDates>) : {};
+    return clientCutOffsRegistryCache;
   } catch (_e) {
     return serverCutOffsRegistry;
   }
@@ -852,24 +892,39 @@ export function getCutOffsForMovement(
     )?.cutOffDates;
 
   if (embeddedDates && fromRegistry) {
-    const regRevCount = (fromRegistry.revisionHistory || []).length;
-    const embRevCount = (embeddedDates.revisionHistory || []).length;
-    const primary = regRevCount >= embRevCount ? fromRegistry : embeddedDates;
-    const secondary = primary === fromRegistry ? embeddedDates : fromRegistry;
+    const embDeadlines = buildNormalizedDeadlines(embeddedDates);
+    const regDeadlines = buildNormalizedDeadlines(fromRegistry);
+    const embUpdated = new Date(embeddedDates.updatedAt || embeddedDates.updated_at || 0).getTime();
+    const regUpdated = new Date(fromRegistry.updatedAt || fromRegistry.updated_at || 0).getTime();
+    const embRevCount = (embeddedDates.revisionHistory || embeddedDates.revision_history || [])
+      .length;
+    const regRevCount = (fromRegistry.revisionHistory || fromRegistry.revision_history || [])
+      .length;
+
+    // Prefer fresh DB data when timestamps are newer, or when DB has more deadlines/revisions
+    const preferEmbedded =
+      embUpdated > regUpdated ||
+      (embUpdated === regUpdated &&
+        (embDeadlines.length > regDeadlines.length || embRevCount > regRevCount));
+
+    const primary = preferEmbedded ? embeddedDates : fromRegistry;
+    const secondary = preferEmbedded ? fromRegistry : embeddedDates;
     const combinedRevs = [
       ...(primary.revisionHistory || primary.revision_history || []),
       ...(secondary.revisionHistory || secondary.revision_history || []),
     ];
     const uniqueRevs = Array.from(new Map(combinedRevs.map((r) => [r.revisionId, r])).values());
+    const primaryDeadlines =
+      primary.deadlines && primary.deadlines.length > 0
+        ? buildNormalizedDeadlines(primary)
+        : buildNormalizedDeadlines(primary);
     return {
       ...primary,
       revisionHistory: uniqueRevs,
       revision_history: uniqueRevs,
       revisionCount: uniqueRevs.length,
       deadlines:
-        primary.deadlines && primary.deadlines.length > 0
-          ? primary.deadlines
-          : buildNormalizedDeadlines(primary),
+        primaryDeadlines.length > 0 ? primaryDeadlines : buildNormalizedDeadlines(secondary),
     };
   }
 
@@ -945,14 +1000,38 @@ export async function saveCutOffsForMovement(
   const registry = getCutOffsRegistry();
   const existing = registry[normKey] || registry[rawKey] || null;
 
-  // 1. DUPLICATE CHECK: Prevent duplicate cut-off entries when the same email or attachment is processed repeatedly
+  // 1. DUPLICATE CHECK: Prevent duplicate cut-off entries ONLY when the same document/email or identical deadline set is processed repeatedly.
+  // Must allow manual additions, edits, or verifications of any deadline type.
+  const buildDeadlinesSig = (list: MovementCutOffDeadline[]) =>
+    list
+      .map(
+        (d) =>
+          `${normalizeCutoffType(d.type || d.cutoffType)}:${d.normalizedDate || d.cutoffDate || d.dateTime || ""}:${d.requiresManualReview ? "R" : "V"}:${d.reviewStatus || ""}`,
+      )
+      .sort()
+      .join("|");
+
+  const incomingDeadlinesSig = buildDeadlinesSig(normalizedDeadlines);
+  const existingDeadlinesSig = existing
+    ? buildDeadlinesSig(buildNormalizedDeadlines(existing))
+    : "";
+
+  const sameSourceDoc = Boolean(
+    sourceDocId &&
+    existing &&
+    (existing.sourceDocumentId === sourceDocId || existing.source_document_id === sourceDocId),
+  );
+  const sameSourceEmail = Boolean(
+    sourceMailId &&
+    existing &&
+    (existing.sourceEmailId === sourceMailId || existing.source_email_id === sourceMailId),
+  );
+
   const isDuplicateProcessing = Boolean(
     existing &&
-    ((sourceDocId &&
-      (existing.sourceDocumentId === sourceDocId || existing.source_document_id === sourceDocId)) ||
-      (sourceMailId &&
-        (existing.sourceEmailId === sourceMailId || existing.source_email_id === sourceMailId)) ||
-      (!sourceDocId && !sourceMailId)) &&
+    incomingDeadlinesSig &&
+    incomingDeadlinesSig === existingDeadlinesSig &&
+    (sameSourceDoc || sameSourceEmail || (!sourceDocId && !sourceMailId)) &&
     (existing.cutoffDate === primaryCutoffDate || existing.cutoff_date === primaryCutoffDate),
   );
 
@@ -1072,8 +1151,26 @@ export async function saveCutOffsForMovement(
     eventDesc = `Cut-off date revised from ${existingCutoffDate} to ${primaryCutoffDate} for Movement ${movementIdentifier}. Original notice preserved in documents repository.`;
   }
 
+  // Keep canonical typed cut-off convenience fields synchronized with finalDeadlines
+  const syncedTypedFields: Record<string, string | undefined> = {};
+  for (const dl of finalDeadlines) {
+    const val = dl.dateTime || dl.cutoffDate || dl.normalizedDate || undefined;
+    if (!val) continue;
+    const normT = normalizeCutoffType(dl.type || dl.cutoffType);
+    if (normT === "SI_CUTOFF") syncedTypedFields.siCutoff = val;
+    else if (normT === "VGM_CUTOFF") syncedTypedFields.vgmCutoff = val;
+    else if (normT === "PORT_CUTOFF") syncedTypedFields.portCutoff = val;
+    else if (normT === "GATE_CUTOFF") syncedTypedFields.gateCutoff = val;
+    else if (normT === "CARGO_CUTOFF") syncedTypedFields.cargoCutoff = val;
+    else if (normT === "DOC_CUTOFF") syncedTypedFields.docCutoff = val;
+    else if (normT === "CY_CUTOFF") syncedTypedFields.cyCutoff = val;
+    else if (normT === "TERMINAL_CUTOFF") syncedTypedFields.terminalCutoff = val;
+    else if (normT === "CLOSING_DATE") syncedTypedFields.closingDate = val;
+  }
+
   const payload: MovementCutOffDates = {
     ...cutOffs,
+    ...syncedTypedFields,
     bookingId: bookingId || cutOffs.bookingId || cutOffs.booking_id || null,
     booking_id: bookingId || cutOffs.booking_id || cutOffs.bookingId || null,
     movementId: bookingId || cutOffs.movementId || cutOffs.movement_id || null,
@@ -1132,6 +1229,7 @@ export async function saveCutOffsForMovement(
   if (typeof window !== "undefined") {
     try {
       const registry = getCutOffsRegistry();
+      clientCutOffsRegistryCache = registry;
       localStorage.setItem(MOVEMENT_CUTOFFS_STORAGE_KEY, JSON.stringify(registry));
 
       // 2. Update local booking record if it exists
@@ -1357,6 +1455,7 @@ export async function saveCutOffsForMovement(
   // - booking_events (records audit event with all 9 required fields)
   if (isSupabaseConfigured) {
     try {
+      const db = typeof window === "undefined" ? getServerSupabaseClient() || supabase : supabase;
       let validBookingUuid = safeUuid(bookingId);
       const cleanRef = movementIdentifier.trim();
       const slashMov = cleanRef.includes("-") ? cleanRef.replace(/-/g, "/") : cleanRef;
@@ -1366,7 +1465,7 @@ export async function saveCutOffsForMovement(
 
       // If bookingId was not provided, look up the existing booking record by movement_number or booking_reference
       if (!validBookingUuid && cleanRef) {
-        const { data: foundBooking } = await supabase
+        const { data: foundBooking } = await db
           .from("bookings")
           .select(
             "id, confirmation_details, cut_off_dates, cut_off_deadlines, movement_number, booking_reference",
@@ -1385,7 +1484,7 @@ export async function saveCutOffsForMovement(
       }
 
       if (!validBookingUuid && cleanRef) {
-        const { data: foundIlike } = await supabase
+        const { data: foundIlike } = await db
           .from("bookings")
           .select("id, confirmation_details")
           .ilike("movement_number", `%${cleanRef}%`)
@@ -1421,9 +1520,9 @@ export async function saveCutOffsForMovement(
       };
 
       if (validBookingUuid) {
-        await supabase.from("bookings").update(updatePayload).eq("id", validBookingUuid);
+        await db.from("bookings").update(updatePayload).eq("id", validBookingUuid);
       } else if (cleanRef) {
-        const { data: updatedByRef } = await supabase
+        const { data: updatedByRef } = await db
           .from("bookings")
           .update(updatePayload)
           .or(`movement_number.eq.${cleanRef},booking_reference.eq.${cleanRef}`)
@@ -1437,7 +1536,7 @@ export async function saveCutOffsForMovement(
       // Link in booking_documents if sourceDocumentId is a valid UUID
       if (validBookingUuid && sourceDocId && safeUuid(sourceDocId)) {
         try {
-          await supabase
+          await db
             .from("booking_documents")
             .update({
               booking_id: validBookingUuid,
@@ -1453,7 +1552,7 @@ export async function saveCutOffsForMovement(
 
       // Insert database tracking event into booking_events table (skip if duplicate repeated processing)
       if (validBookingUuid && !isDuplicateProcessing) {
-        await supabase.from("booking_events").insert({
+        await db.from("booking_events").insert({
           booking_id: validBookingUuid,
           event_type: eventType,
           event_date: nowIso,
@@ -1660,7 +1759,8 @@ export async function getCutOffDataFromDatabase(movementIdentifier: string): Pro
   try {
     let bookingRecord: Record<string, unknown> | null = null;
     if (isSupabaseConfigured) {
-      const { data } = await supabase
+      const db = typeof window === "undefined" ? getServerSupabaseClient() || supabase : supabase;
+      const { data } = await db
         .from("bookings")
         .select(
           "id, movement_number, booking_reference, cut_off_dates, cut_off_deadlines, confirmation_details, created_at, updated_at",
@@ -1758,12 +1858,16 @@ export interface UpcomingCutoffItem {
  */
 export function getAllUpcomingCutOffs(
   optionalBookings?: Array<Record<string, unknown>>,
+  options?: { includeExpired?: boolean },
 ): UpcomingCutoffItem[] {
   const registry = getCutOffsRegistry();
+  const hasAuthoritativeBookings = Array.isArray(optionalBookings);
 
-  // 1. Gather all available bookings for rich association
+  // 1. Gather authoritative bookings (when optionalBookings is supplied from live DB, do NOT mix stale localStorage rows)
   let bookingsList: Array<Record<string, unknown>> = [];
-  if (typeof window !== "undefined") {
+  if (hasAuthoritativeBookings) {
+    bookingsList = [...optionalBookings];
+  } else if (typeof window !== "undefined") {
     try {
       const rawCustom = localStorage.getItem("nashmia_custom_bookings_v1");
       const rawLocal = localStorage.getItem("nashmia_local_bookings");
@@ -1773,36 +1877,22 @@ export function getAllUpcomingCutOffs(
       // safe fallback
     }
   }
-  if (Array.isArray(optionalBookings) && optionalBookings.length > 0) {
-    const existingKeys = new Set(
-      bookingsList.map((b) =>
-        (b.id || b.movement_number || b.booking_reference || "").toString().toLowerCase(),
-      ),
-    );
-    for (const ob of optionalBookings) {
-      const key = (ob.id || ob.movement_number || ob.booking_reference || "")
-        .toString()
-        .toLowerCase();
-      if (key && existingKeys.has(key)) {
-        bookingsList = bookingsList.map((b) =>
-          (b.id || b.movement_number || b.booking_reference || "").toString().toLowerCase() === key
-            ? { ...b, ...ob }
-            : b,
-        );
-      } else {
-        bookingsList.push(ob);
-      }
-    }
-  }
 
   // Build booking index by normalized movement reference
   const bookingMap = new Map<string, Record<string, unknown>>();
+  const authoritativeRefs = new Set<string>();
   for (const b of bookingsList) {
     if (!b) continue;
-    const ref = (b.movement_number || b.booking_reference || b.reference || b.id || "") as string;
-    if (ref) {
-      bookingMap.set(ref.trim().toUpperCase(), b);
-      bookingMap.set(normalizeMovementKey(ref), b);
+    const candidates = [b.movement_number, b.booking_reference, b.reference, b.id].filter(
+      (v): v is string => typeof v === "string" && v.trim().length > 0,
+    );
+    for (const candidate of candidates) {
+      const upper = candidate.trim().toUpperCase();
+      const norm = normalizeMovementKey(candidate);
+      bookingMap.set(upper, b);
+      if (norm) bookingMap.set(norm, b);
+      authoritativeRefs.add(upper);
+      if (norm) authoritativeRefs.add(norm);
     }
   }
 
@@ -2041,9 +2131,23 @@ export function getAllUpcomingCutOffs(
     }
   };
 
-  // Source A: Registry entries (authoritative active cut-offs maintained in system)
+  const includeExpired = Boolean(options?.includeExpired);
+  const nowMs = Date.now();
+  const expiredThresholdMs = nowMs - 24 * 60 * 60 * 1000;
+
+  const isAuthoritativeMovement = (ref: string, bkId?: string | null): boolean => {
+    if (!hasAuthoritativeBookings) return true;
+    const upper = ref.trim().toUpperCase();
+    const norm = normalizeMovementKey(ref);
+    if (authoritativeRefs.has(upper) || (norm && authoritativeRefs.has(norm))) return true;
+    if (bkId && authoritativeRefs.has(bkId.trim().toUpperCase())) return true;
+    return false;
+  };
+
+  // Source A: Registry entries (only for authoritative bookings when DB bookings were passed)
   for (const [key, dates] of Object.entries(registry)) {
     const ref = dates.movementNumber || dates.movement_number || key;
+    if (!isAuthoritativeMovement(ref, dates.bookingId || dates.booking_id)) continue;
     processDates(ref, dates, "registry");
   }
 
@@ -2051,23 +2155,24 @@ export function getAllUpcomingCutOffs(
   for (const b of bookingsList) {
     const ref = (b.movement_number || b.booking_reference || b.reference) as string;
     if (!ref) continue;
-    let embedded: any =
+    let embedded: (MovementCutOffDates & { deadlines?: CutOffDeadline[] }) | undefined =
       (b.cut_off_dates as MovementCutOffDates) ||
       (b.cutOffDates as MovementCutOffDates) ||
       (b.confirmation_details as { cut_off_dates?: MovementCutOffDates })?.cut_off_dates;
 
+    const confDetails = b.confirmation_details as
+      { cut_off_deadlines?: CutOffDeadline[] } | undefined;
     const directDeadlines =
-      (Array.isArray(b.cut_off_deadlines) && b.cut_off_deadlines) ||
-      (Array.isArray(b.cutOffDeadlines) && b.cutOffDeadlines) ||
-      (Array.isArray((b.confirmation_details as any)?.cut_off_deadlines) &&
-        (b.confirmation_details as any)?.cut_off_deadlines);
+      (Array.isArray(b.cut_off_deadlines) && (b.cut_off_deadlines as CutOffDeadline[])) ||
+      (Array.isArray(b.cutOffDeadlines) && (b.cutOffDeadlines as CutOffDeadline[])) ||
+      (Array.isArray(confDetails?.cut_off_deadlines) && confDetails?.cut_off_deadlines);
 
     if (!embedded && directDeadlines && directDeadlines.length > 0) {
       embedded = {
         movementNumber: ref,
         deadlines: directDeadlines,
-        bookingId: b.id,
-      };
+        bookingId: String(b.id || ""),
+      } as MovementCutOffDates;
     } else if (
       embedded &&
       directDeadlines &&
@@ -2085,10 +2190,11 @@ export function getAllUpcomingCutOffs(
     }
   }
 
-  // Source C: Saved documents with cut-off deadlines (preserves documents while deduplicating active cut-offs)
+  // Source C: Saved documents with cut-off deadlines (only for authoritative bookings when DB bookings were passed)
   for (const doc of savedDocs) {
     const mov = (doc.metadata?.movementNumber || doc.metadata?.movementReferenceNumber) as string;
     if (!mov) continue;
+    if (!isAuthoritativeMovement(mov, doc.metadata?.bookingId as string | undefined)) continue;
     if (doc.metadata?.cutOffDates) {
       processDates(mov, doc.metadata.cutOffDates, "document");
     } else if (
@@ -2108,7 +2214,26 @@ export function getAllUpcomingCutOffs(
     }
   }
 
-  const result = Array.from(activeCutoffsMap.values());
+  const result = Array.from(activeCutoffsMap.values()).filter((item) => {
+    if (includeExpired) return true;
+
+    const statusUpper = (item.bookingDetails?.status || "").trim().toUpperCase();
+    if (statusUpper === "DELIVERED" || statusUpper === "CANCELLED" || statusUpper === "DECLINED") {
+      return false;
+    }
+
+    // Filter out expired cut-offs older than 24h so historical/old deadlines do not show as "Upcoming"
+    if (item.timestamp !== Infinity && item.timestamp < expiredThresholdMs) {
+      return false;
+    }
+
+    // Skip empty/unparsed placeholders with no valid date string
+    if (item.timestamp === Infinity && (!item.date || item.date === "—")) {
+      return false;
+    }
+
+    return true;
+  });
 
   // Sort upcoming cut-offs by their actual date, with the nearest upcoming deadlines first
   result.sort((a, b) => {
@@ -2159,9 +2284,9 @@ export function generateAllCutOffReminders(): NotificationItem[] {
 
       // At 48 hours before deadline, the reminder is active:
       // Condition: current time has reached or passed reminder time (now >= reminderTimeMs)
-      // We keep reminders visible unless the cut-off itself is over 30 days old
+      // Do not generate reminders for expired deadlines older than 48 hours
       const isDue = now >= reminderTimeMs;
-      const notAncient = now - cutoffDate.getTime() < 30 * 24 * 60 * 60 * 1000;
+      const notAncient = now - cutoffDate.getTime() < 48 * 60 * 60 * 1000;
 
       if (!isDue || !notAncient) {
         continue;

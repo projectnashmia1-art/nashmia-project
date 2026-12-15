@@ -38,7 +38,10 @@ async function runNotificationsSuite() {
     .select("id")
     .limit(1);
 
-  assert(!initialErr, `1.2 Successfully queried public.notifications: ${initialErr?.message || "OK"}`);
+  assert(
+    !initialErr,
+    `1.2 Successfully queried public.notifications: ${initialErr?.message || "OK"}`,
+  );
   console.log(`  ✓ Table accessible. Initial sample rows found: ${initialRows?.length ?? 0}`);
 
   // Step 2: Test creation of all 8 core logistics events
@@ -147,7 +150,10 @@ async function runNotificationsSuite() {
     }
   }
 
-  assert(createdIds.length === testEvents.length, `2.9 All ${testEvents.length} notifications persisted with database IDs`);
+  assert(
+    createdIds.length === testEvents.length,
+    `2.9 All ${testEvents.length} notifications persisted with database IDs`,
+  );
 
   // Step 3: Verification of database fields in Supabase
   console.log("\n--- 3. DATABASE FIELDS & INTEGRITY VERIFICATION ---");
@@ -157,13 +163,19 @@ async function runNotificationsSuite() {
     .in("id", createdIds);
 
   assert(!fetchErr, `3.1 Re-fetched created records without errors: ${fetchErr?.message || "OK"}`);
-  assert(insertedRecords?.length === createdIds.length, `3.2 Exactly ${createdIds.length} records retrieved from Supabase`);
+  assert(
+    insertedRecords?.length === createdIds.length,
+    `3.2 Exactly ${createdIds.length} records retrieved from Supabase`,
+  );
 
   insertedRecords?.forEach((rec, idx) => {
     assert(Boolean(rec.user_id), `3.3.${idx + 1} user_id is populated: ${rec.user_id}`);
     assert(rec.is_read === false, `3.3.${idx + 1} Initial is_read is false`);
     assert(Boolean(rec.link), `3.3.${idx + 1} Deep link is present: ${rec.link}`);
-    assert(rec.title.includes(testMov) || rec.message.includes(testMov), `3.3.${idx + 1} Contains movement number ${testMov}`);
+    assert(
+      rec.title.includes(testMov) || rec.message.includes(testMov),
+      `3.3.${idx + 1} Contains movement number ${testMov}`,
+    );
   });
 
   // Step 4: Mark Notification as Read in Database
@@ -185,7 +197,10 @@ async function runNotificationsSuite() {
     .single();
 
   assert(updatedRec?.is_read === true, "4.2 Verified is_read persists as true in Supabase");
-  assert(Boolean(updatedRec?.read_at), `4.3 Verified read_at timestamp saved: ${updatedRec?.read_at}`);
+  assert(
+    Boolean(updatedRec?.read_at),
+    `4.3 Verified read_at timestamp saved: ${updatedRec?.read_at}`,
+  );
 
   // Step 5: Deduplication check
   console.log("\n--- 5. DEDUPLICATION ENGINE VERIFICATION ---");
@@ -195,14 +210,14 @@ async function runNotificationsSuite() {
     customerName: "Nordic Retailers AS",
   });
   assert(dupResult.success === true, "5.1 Ingestion completed without error for duplicate payload");
-  assert(dupResult.id === undefined, "5.2 Deduplication window suppressed secondary database insertion");
+  assert(
+    dupResult.id === undefined,
+    "5.2 Deduplication window suppressed secondary database insertion",
+  );
 
   // Step 6: Cleanup test notifications
   console.log("\n--- 6. CLEANUP TEST DATA ---");
-  const { error: delErr } = await supabase
-    .from("notifications")
-    .delete()
-    .in("id", createdIds);
+  const { error: delErr } = await supabase.from("notifications").delete().in("id", createdIds);
 
   assert(!delErr, `6.1 Cleaned up ${createdIds.length} verification notifications from Supabase`);
 

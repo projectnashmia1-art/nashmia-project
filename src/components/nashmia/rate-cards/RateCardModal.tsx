@@ -175,12 +175,12 @@ export function RateCardModal({
       <DialogContent
         hideCloseButton
         className={cn(
-          "w-full sm:max-w-[560px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-[28px] bg-white shadow-2xl focus:outline-none",
+          "w-full sm:max-w-[560px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-[28px] bg-white dark:bg-[#111318] border dark:border-white/10 shadow-2xl focus:outline-none",
           isSuccess && "sm:max-w-[420px]",
         )}
       >
         {isSuccess ? (
-          <div className="p-4 sm:p-6 overflow-y-auto max-h-[88vh]">
+          <div className="p-4 sm:p-6 overflow-y-auto max-h-[88vh] dark:bg-[#111318]">
             <ResultSuccessView
               type="success"
               title={editingCard ? "Rate Card Updated" : "Rate Card Saved"}
@@ -202,21 +202,21 @@ export function RateCardModal({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-full bg-slate-100 text-slate-400 transition-all hover:bg-slate-200 hover:text-slate-700 active:scale-95 cursor-pointer shadow-2xs"
+              className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-full bg-slate-100 dark:bg-[#161922] text-slate-400 dark:text-zinc-400 transition-all hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-zinc-100 active:scale-95 cursor-pointer shadow-2xs"
             >
               <X className="size-4 stroke-[2.5]" />
             </button>
 
             {/* Clean Minimal Header (Matching Supplier Modal) */}
-            <DialogHeader className="p-5 sm:p-6 pb-3 sm:pb-4 border-b border-slate-100 shrink-0 bg-white space-y-1.5 text-left pr-10">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5F6] px-3 py-1 text-[11px] font-bold text-[#0FA3B1] w-fit">
-                <span className="size-1.5 rounded-full bg-[#0FA3B1]" />
+            <DialogHeader className="p-5 sm:p-6 pb-3 sm:pb-4 border-b border-slate-100 dark:border-white/[0.06] shrink-0 bg-white dark:bg-[#111318] space-y-1.5 text-left pr-10">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-[#161922] px-3 py-1 text-[11px] font-bold text-slate-900 dark:text-zinc-100 w-fit">
+                <span className="size-1.5 rounded-full bg-slate-950 dark:bg-white" />
                 {editingCard ? "Edit Rate Card" : "Ocean Rate Card"}
               </div>
-              <DialogTitle className="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#0D1F3C]">
+              <DialogTitle className="text-xl sm:text-[22px] font-extrabold tracking-tight text-[#0D1F3C] dark:text-zinc-100">
                 {editingCard ? "Update Rate Card" : "Add Rate Card"}
               </DialogTitle>
-              <DialogDescription className="text-xs sm:text-[13px] font-medium text-slate-500">
+              <DialogDescription className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400">
                 {editingCard
                   ? "Modify forwarder freight tariff, contracted pickup point, and currency."
                   : "Set up forwarder freight tariff for origin pickup load points."}
@@ -224,10 +224,10 @@ export function RateCardModal({
             </DialogHeader>
 
             {/* SCROLLABLE FORM INPUTS */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4 [scrollbar-width:thin]">
+            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4 [scrollbar-width:thin] dark:bg-[#0D1017]">
               {/* FIELD 1: FORWARDER */}
               <div className="space-y-1 relative">
-                <label className="text-[12px] font-semibold text-slate-600">
+                <label className="text-[12px] font-semibold text-slate-600 dark:text-zinc-300">
                   Forwarder Partner <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
@@ -235,12 +235,14 @@ export function RateCardModal({
                     type="button"
                     onClick={() => setForwarderDropdownOpen((v) => !v)}
                     className={cn(
-                      "flex h-11 w-full items-center justify-between rounded-xl border bg-slate-50/60 px-3.5 text-left text-sm sm:text-[13px] font-medium text-slate-900 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none cursor-pointer",
-                      errors.forwarderId ? "border-rose-400 bg-rose-50/30" : "border-slate-200",
+                      "flex h-11 w-full items-center justify-between rounded-xl border bg-slate-50/60 dark:bg-[#161922] px-3.5 text-left text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 transition-all duration-150 hover:bg-white dark:hover:bg-[#161922] focus:bg-white dark:focus:bg-[#161922] focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none cursor-pointer",
+                      errors.forwarderId
+                        ? "border-rose-400 bg-rose-50/30 dark:bg-rose-500/10"
+                        : "border-slate-200 dark:border-white/10",
                     )}
                   >
                     <div className="flex items-center gap-2.5 truncate">
-                      <Building2 className="size-4 text-[#0FA3B1] shrink-0" />
+                      <Building2 className="size-4 text-slate-900 dark:text-zinc-200 shrink-0" />
                       <span className="truncate">
                         {selectedForwarderObj
                           ? `${selectedForwarderObj.name} ${selectedForwarderObj.code ? `(${selectedForwarderObj.code})` : ""}`
@@ -249,29 +251,29 @@ export function RateCardModal({
                     </div>
                     <ChevronDown
                       className={cn(
-                        "size-4 text-slate-400 shrink-0 transition-transform",
-                        forwarderDropdownOpen && "rotate-180 text-slate-700",
+                        "size-4 text-slate-400 dark:text-zinc-500 shrink-0 transition-transform",
+                        forwarderDropdownOpen && "rotate-180 text-slate-700 dark:text-zinc-200",
                       )}
                     />
                   </button>
 
                   {forwarderDropdownOpen && (
-                    <div className="absolute top-full left-0 z-30 mt-2 w-full rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl animate-in fade-in zoom-in-95">
+                    <div className="absolute top-full left-0 z-30 mt-2 w-full rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#14171F] p-2 shadow-2xl animate-in fade-in zoom-in-95">
                       <div className="relative mb-2">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-slate-400" />
+                        <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-slate-400 dark:text-zinc-500" />
                         <input
                           type="text"
                           value={forwarderSearch}
                           onChange={(e) => setForwarderSearch(e.target.value)}
                           placeholder="Search forwarder name or code..."
-                          className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-8.5 pr-3 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#009EE2] focus:outline-none"
+                          className="h-9 w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-[#161922] pl-8.5 pr-3 text-xs font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:bg-white dark:focus:bg-[#161922] focus:border-[#009EE2] focus:outline-none"
                           autoFocus
                         />
                       </div>
 
                       <div className="max-h-48 overflow-y-auto space-y-1 [scrollbar-width:thin]">
                         {filteredForwarders.length === 0 ? (
-                          <div className="p-3 text-center text-xs text-slate-400">
+                          <div className="p-3 text-center text-xs text-slate-400 dark:text-zinc-500">
                             No forwarders found
                           </div>
                         ) : (
@@ -290,17 +292,19 @@ export function RateCardModal({
                                 className={cn(
                                   "flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer",
                                   isSelected
-                                    ? "bg-[#E8F5F6] font-bold text-[#0FA3B1]"
-                                    : "hover:bg-slate-50 text-slate-800",
+                                    ? "bg-slate-100 dark:bg-white/10 font-bold text-slate-900 dark:text-zinc-100"
+                                    : "hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-zinc-200",
                                 )}
                               >
                                 <div className="min-w-0 pr-2">
                                   <p className="font-bold truncate">{fwd.name}</p>
-                                  <p className="text-[11px] text-slate-400 truncate">
+                                  <p className="text-[11px] text-slate-400 dark:text-zinc-500 truncate">
                                     {fwd.code || "Agent"} {fwd.email ? `• ${fwd.email}` : ""}
                                   </p>
                                 </div>
-                                {isSelected && <Check className="size-4 text-[#0FA3B1] shrink-0" />}
+                                {isSelected && (
+                                  <Check className="size-4 text-slate-900 dark:text-zinc-100 shrink-0" />
+                                )}
                               </button>
                             );
                           })
@@ -310,7 +314,7 @@ export function RateCardModal({
                   )}
                 </div>
                 {errors.forwarderId && (
-                  <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 dark:text-rose-400 pt-0.5">
                     <AlertCircle className="size-3 shrink-0" />
                     <span>{errors.forwarderId}</span>
                   </p>
@@ -319,7 +323,7 @@ export function RateCardModal({
 
               {/* FIELD 2: PICKUP POINT */}
               <div className="space-y-1">
-                <label className="text-[12px] font-semibold text-slate-600">
+                <label className="text-[12px] font-semibold text-slate-600 dark:text-zinc-300">
                   Pickup Point / Facility Location <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
@@ -332,13 +336,15 @@ export function RateCardModal({
                     }}
                     placeholder="e.g. Felixstowe Cargo Hub, Gate 4"
                     className={cn(
-                      "h-11 w-full rounded-xl border bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none",
-                      errors.pickupPoint ? "border-rose-400 bg-rose-50/30" : "border-slate-200",
+                      "h-11 w-full rounded-xl border bg-slate-50/60 dark:bg-[#161922] px-3.5 text-sm sm:text-[13px] font-medium text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-all duration-150 hover:bg-white dark:hover:bg-[#161922] focus:bg-white dark:focus:bg-[#161922] focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none",
+                      errors.pickupPoint
+                        ? "border-rose-400 bg-rose-50/30 dark:bg-rose-500/10"
+                        : "border-slate-200 dark:border-white/10",
                     )}
                   />
                 </div>
                 {errors.pickupPoint && (
-                  <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                  <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 dark:text-rose-400 pt-0.5">
                     <AlertCircle className="size-3 shrink-0" />
                     <span>{errors.pickupPoint}</span>
                   </p>
@@ -348,7 +354,7 @@ export function RateCardModal({
               {/* FIELD 3: FREIGHT RATE & CURRENCY */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="text-[12px] font-semibold text-slate-600">
+                  <label className="text-[12px] font-semibold text-slate-600 dark:text-zinc-300">
                     Ocean Freight Rate (40HC) <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -362,12 +368,14 @@ export function RateCardModal({
                     }}
                     placeholder="e.g. 2450"
                     className={cn(
-                      "h-11 w-full rounded-xl border bg-slate-50/60 px-3.5 text-sm sm:text-[13px] font-semibold text-slate-900 placeholder:text-slate-400 transition-all duration-150 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none",
-                      errors.rate ? "border-rose-400 bg-rose-50/30" : "border-slate-200",
+                      "h-11 w-full rounded-xl border bg-slate-50/60 dark:bg-[#161922] px-3.5 text-sm sm:text-[13px] font-semibold text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-all duration-150 hover:bg-white dark:hover:bg-[#161922] focus:bg-white dark:focus:bg-[#161922] focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none",
+                      errors.rate
+                        ? "border-rose-400 bg-rose-50/30 dark:bg-rose-500/10"
+                        : "border-slate-200 dark:border-white/10",
                     )}
                   />
                   {errors.rate && (
-                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 pt-0.5">
+                    <p className="flex items-center gap-1 text-[11px] font-medium text-rose-500 dark:text-rose-400 pt-0.5">
                       <AlertCircle className="size-3 shrink-0" />
                       <span>{errors.rate}</span>
                     </p>
@@ -375,41 +383,49 @@ export function RateCardModal({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[12px] font-semibold text-slate-600">Currency</label>
+                  <label className="text-[12px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Currency
+                  </label>
                   <div className="relative">
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
-                      className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 pr-8 text-sm sm:text-[13px] font-bold text-slate-900 hover:bg-white focus:bg-white focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none cursor-pointer"
+                      className="h-11 w-full appearance-none rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-[#161922] px-3.5 pr-8 text-sm sm:text-[13px] font-bold text-slate-900 dark:text-zinc-100 hover:bg-white dark:hover:bg-[#161922] focus:bg-white dark:focus:bg-[#161922] focus:border-[#009EE2] focus:ring-4 focus:ring-[#009EE2]/10 focus:outline-none cursor-pointer"
                     >
                       {CURRENCY_OPTIONS.map((c) => (
-                        <option key={c.value} value={c.value}>
+                        <option
+                          key={c.value}
+                          value={c.value}
+                          className="dark:bg-[#161922] dark:text-zinc-100"
+                        >
                           {c.value} ({c.symbol})
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </div>
               </div>
 
               {/* FIELD 4: STATUS SWITCH */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-[#111318] p-3.5">
                 <div>
-                  <p className="text-[12px] font-bold text-slate-800">Rate Card Status</p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[12px] font-bold text-slate-800 dark:text-zinc-100">
+                    Rate Card Status
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Active rate cards are automatically matched during booking generation
                   </p>
                 </div>
-                <div className="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-full self-start sm:self-auto">
+                <div className="flex items-center gap-1 bg-slate-200/70 dark:bg-[#161922] p-0.5 rounded-full self-start sm:self-auto">
                   <button
                     type="button"
                     onClick={() => setStatus("Active")}
                     className={cn(
                       "rounded-full px-3 py-1 text-[11.5px] font-bold transition-all cursor-pointer",
                       status === "Active"
-                        ? "bg-white text-emerald-700 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900",
+                        ? "bg-white dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 shadow-2xs"
+                        : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100",
                     )}
                   >
                     Active
@@ -420,8 +436,8 @@ export function RateCardModal({
                     className={cn(
                       "rounded-full px-3 py-1 text-[11.5px] font-bold transition-all cursor-pointer",
                       status === "Inactive"
-                        ? "bg-white text-slate-800 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900",
+                        ? "bg-white dark:bg-white/15 text-slate-800 dark:text-zinc-100 shadow-2xs"
+                        : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100",
                     )}
                   >
                     Inactive
@@ -431,11 +447,11 @@ export function RateCardModal({
             </div>
 
             {/* STICKY ACTION FOOTER */}
-            <div className="p-4 sm:p-5 sm:py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0">
+            <div className="p-4 sm:p-5 sm:py-4 bg-slate-50 dark:bg-[#111318] border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="h-10 px-4 rounded-full text-[13px] font-semibold text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 transition-colors cursor-pointer"
+                className="h-10 px-4 rounded-full text-[13px] font-semibold text-slate-500 dark:text-zinc-400 hover:bg-slate-200/60 dark:hover:bg-white/[0.06] hover:text-slate-800 dark:hover:text-zinc-100 transition-colors cursor-pointer"
               >
                 Cancel
               </button>

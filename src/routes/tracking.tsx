@@ -81,7 +81,7 @@ function TrackingPage() {
     (Boolean(targetLookup) && isDetailLoading) || (allBookings.length === 0 && isAllLoading);
 
   return (
-    <AppLayout bg="bg-[#F5F7FA]" maxWidth="max-w-[1800px]" mainClassName="p-0">
+    <AppLayout bg="bg-white dark:bg-[#090B0E]" maxWidth="max-w-[1800px]" mainClassName="p-0">
       {() => (
         <div className="w-full min-w-0 max-w-full min-h-[calc(100vh-60px)] min-h-[calc(100dvh-60px)] flex flex-col">
           {loading ? (

@@ -22,33 +22,33 @@ export function ResultModalIllustration({
         {/* Floating Sparkles & Dots matching the reference */}
         {isSuccess ? (
           <>
-            {/* Top-left Cyan Plus */}
-            <path d="M36 34V42M32 38H40" stroke="#00A3FF" strokeWidth="2.2" strokeLinecap="round" />
-            {/* Top-right Cyan Plus */}
+            {/* Top-left Accent Plus */}
+            <path d="M36 34V42M32 38H40" className="stroke-[#0F172A] dark:stroke-zinc-200" strokeWidth="2.2" strokeLinecap="round" />
+            {/* Top-right Accent Plus */}
             <path
               d="M124 32V40M120 36H128"
-              stroke="#00A3FF"
+              className="stroke-[#0F172A] dark:stroke-zinc-200"
               strokeWidth="2.2"
               strokeLinecap="round"
             />
-            {/* Bottom-left Cyan Plus */}
+            {/* Bottom-left Accent Plus */}
             <path
               d="M32 106V112M29 109H35"
-              stroke="#00C9FF"
+              className="stroke-[#475569] dark:stroke-zinc-400"
               strokeWidth="2"
               strokeLinecap="round"
             />
-            {/* Bottom-right Cyan Plus */}
+            {/* Bottom-right Accent Plus */}
             <path
               d="M128 108V114M125 111H131"
-              stroke="#00C9FF"
+              className="stroke-[#475569] dark:stroke-zinc-400"
               strokeWidth="2"
               strokeLinecap="round"
             />
             {/* Soft Gray Ring - Left */}
-            <circle cx="28" cy="62" r="3.5" stroke="#CBD5E1" strokeWidth="1.8" />
+            <circle cx="28" cy="62" r="3.5" className="stroke-[#CBD5E1] dark:stroke-zinc-700" strokeWidth="1.8" />
             {/* Soft Gray Ring - Right */}
-            <circle cx="132" cy="74" r="3.5" stroke="#CBD5E1" strokeWidth="1.8" />
+            <circle cx="132" cy="74" r="3.5" className="stroke-[#CBD5E1] dark:stroke-zinc-700" strokeWidth="1.8" />
           </>
         ) : (
           <>
@@ -69,14 +69,14 @@ export function ResultModalIllustration({
               strokeLinecap="round"
             />
             {/* Soft Gray Ring - Left */}
-            <circle cx="28" cy="62" r="3.5" stroke="#CBD5E1" strokeWidth="1.8" />
+            <circle cx="28" cy="62" r="3.5" className="stroke-[#CBD5E1] dark:stroke-zinc-700" strokeWidth="1.8" />
             {/* Soft Gray Ring - Right */}
-            <circle cx="132" cy="74" r="3.5" stroke="#CBD5E1" strokeWidth="1.8" />
+            <circle cx="132" cy="74" r="3.5" className="stroke-[#CBD5E1] dark:stroke-zinc-700" strokeWidth="1.8" />
           </>
         )}
 
         {/* Shadow under Document */}
-        <ellipse cx="80" cy="138" rx="40" ry="7" fill="rgba(15, 23, 42, 0.05)" />
+        <ellipse cx="80" cy="138" rx="40" ry="7" className="fill-[#0F172A]/5 dark:fill-black/40" />
 
         {/* Main Document Card */}
         <g transform="translate(42, 36)">
@@ -87,8 +87,7 @@ export function ResultModalIllustration({
             width="64"
             height="86"
             rx="8"
-            fill="#FFFFFF"
-            stroke="#1E293B"
+            className="fill-white dark:fill-[#161922] stroke-[#1E293B] dark:stroke-zinc-300"
             strokeWidth="3.2"
           />
 
@@ -98,7 +97,7 @@ export function ResultModalIllustration({
             y1="22"
             x2="38"
             y2="22"
-            stroke="#CBD5E1"
+            className="stroke-[#CBD5E1] dark:stroke-zinc-600"
             strokeWidth="3"
             strokeLinecap="round"
           />
@@ -109,7 +108,7 @@ export function ResultModalIllustration({
             y1="34"
             x2="48"
             y2="34"
-            stroke="#CBD5E1"
+            className="stroke-[#CBD5E1] dark:stroke-zinc-600"
             strokeWidth="3"
             strokeLinecap="round"
           />
@@ -118,7 +117,7 @@ export function ResultModalIllustration({
             /* Health / Activity Pulse Line in document */
             <path
               d="M14 62H24L29 52L35 70L41 58L45 62H52"
-              stroke="#00A3FF"
+              className="stroke-[#0F172A] dark:stroke-zinc-100"
               strokeWidth="3"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -142,12 +141,12 @@ export function ResultModalIllustration({
               {/* Heart Glow & Drop */}
               <path
                 d="M19 8C19 3.5 15 0 10.5 0C6.5 0 3 3 3 3C3 3 -0.5 0 -4.5 0C-9 0 -13 3.5 -13 8C-13 15.5 3 24 3 24C3 24 19 15.5 19 8Z"
-                fill="#00E5FF"
+                className="fill-[#0F172A] dark:fill-white"
                 transform="translate(13, 10)"
               />
               <path
                 d="M19 8C19 3.5 15 0 10.5 0C6.5 0 3 3 3 3C3 3 -0.5 0 -4.5 0C-9 0 -13 3.5 -13 8C-13 15.5 3 24 3 24C3 24 19 15.5 19 8Z"
-                stroke="#1E293B"
+                className="stroke-[#1E293B] dark:stroke-zinc-200"
                 strokeWidth="3"
                 strokeLinejoin="round"
                 transform="translate(13, 10)"
@@ -162,7 +161,7 @@ export function ResultModalIllustration({
               />
               <path
                 d="M19 8C19 3.5 15 0 10.5 0C6.5 0 3 3 3 3C3 3 -0.5 0 -4.5 0C-9 0 -13 3.5 -13 8C-13 15.5 3 24 3 24C3 24 19 15.5 19 8Z"
-                stroke="#1E293B"
+                className="stroke-[#1E293B] dark:stroke-zinc-200"
                 strokeWidth="3"
                 strokeLinejoin="round"
                 transform="translate(13, 10)"

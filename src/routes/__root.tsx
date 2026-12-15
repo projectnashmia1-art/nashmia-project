@@ -17,6 +17,7 @@ import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { logger } from "@/lib/error-logging-service";
 import { PageTransitionProvider } from "@/components/common/PageTransition";
 import { GlobalRealtimeProvider } from "@/components/providers/GlobalRealtimeProvider";
+import { THEME_INIT_SCRIPT, ThemeProvider } from "@/lib/theme-context";
 import "@/lib/cache/purge-legacy-cache";
 
 import appCss from "../styles.css?url";
@@ -147,29 +148,32 @@ function RootDocument({ children }: { children: ReactNode }) {
     <html
       lang="en"
       suppressHydrationWarning
-      className="m-0 p-0 w-full min-w-full max-w-full h-full min-h-full min-h-[100dvh] overflow-x-hidden bg-white"
+      className="m-0 p-0 w-full min-w-full max-w-full min-h-full min-h-[100dvh] overflow-x-clip bg-background text-foreground"
     >
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body
         suppressHydrationWarning
-        className="m-0 p-0 w-full min-w-full max-w-full min-h-full min-h-[100dvh] overflow-x-hidden bg-white text-black antialiased selection:bg-[#6A80A9]/20 overscroll-none"
+        className="m-0 p-0 w-full min-w-full max-w-full min-h-full min-h-[100dvh] overflow-x-clip bg-background text-foreground antialiased selection:bg-[#6A80A9]/20 overscroll-none transition-colors duration-150"
       >
-        <QueryClientProvider client={queryClient}>
-          <AuthProvider>
-            <AuthGuard>
-              <GmailProvider>
-                <NotificationsProvider>
-                  <GlobalRealtimeProvider>
-                    <ErrorBoundary moduleName="Application View">{children}</ErrorBoundary>
-                    <Toaster position="top-right" />
-                  </GlobalRealtimeProvider>
-                </NotificationsProvider>
-              </GmailProvider>
-            </AuthGuard>
-          </AuthProvider>
-        </QueryClientProvider>
+        <ThemeProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <AuthGuard>
+                <GmailProvider>
+                  <NotificationsProvider>
+                    <GlobalRealtimeProvider>
+                      <ErrorBoundary moduleName="Application View">{children}</ErrorBoundary>
+                      <Toaster position="top-right" />
+                    </GlobalRealtimeProvider>
+                  </NotificationsProvider>
+                </GmailProvider>
+              </AuthGuard>
+            </AuthProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
         <Scripts />
       </body>
     </html>

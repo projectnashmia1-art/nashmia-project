@@ -1051,15 +1051,18 @@ export function validateExtractedQuotation(
   // Condition 3: Forwarder is unknown
   if (context?.isForwarderUnknown === true) {
     triggered.forwarderUnknown = true;
-    reviewReasons.push(
-      context.forwarderMatchReason ||
-        "Sender email does not match any registered forwarder in the master (exact email, contact email, registered domain). Marked as Unknown Forwarder and routed for human review.",
-    );
+    const matchReason = context.forwarderMatchReason || "";
+    const fullReason = /unknown forwarder/i.test(matchReason)
+      ? matchReason
+      : matchReason
+        ? `Unknown forwarder: ${matchReason}`
+        : "Sender email does not match any registered forwarder in the master (exact email, contact email, registered domain). Marked as Unknown Forwarder and routed for human review.";
+    reviewReasons.push(fullReason);
     statuses.add("unmatched");
   } else if (context?.isSenderVerified === false) {
     triggered.forwarderUnknown = true;
     reviewReasons.push(
-      "Sender email could not be verified against the registered forwarder master.",
+      "Unknown forwarder: Sender email could not be verified against the registered forwarder master.",
     );
     statuses.add("unmatched");
   }

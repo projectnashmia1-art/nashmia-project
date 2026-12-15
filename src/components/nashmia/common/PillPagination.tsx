@@ -52,28 +52,28 @@ export function PillPagination({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3.5 pt-2 text-xs text-slate-500 select-none ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3.5 pt-2 text-xs text-slate-500 dark:text-zinc-400 select-none ${className}`}
     >
       {/* Record info or subtle label */}
       {startRecord !== null && endRecord !== null && totalItems !== undefined ? (
-        <div className="text-[12.5px] text-slate-500 font-normal">
-          Showing <span className="font-semibold text-slate-700">{startRecord}</span>–
-          <span className="font-semibold text-slate-700">{endRecord}</span> of{" "}
-          <span className="font-semibold text-slate-700">{totalItems}</span> {itemName}
+        <div className="text-[12.5px] text-slate-500 dark:text-zinc-400 font-normal">
+          Showing <span className="font-semibold text-slate-700 dark:text-zinc-200">{startRecord}</span>–
+          <span className="font-semibold text-slate-700 dark:text-zinc-200">{endRecord}</span> of{" "}
+          <span className="font-semibold text-slate-700 dark:text-zinc-200">{totalItems}</span> {itemName}
         </div>
       ) : (
         <div />
       )}
 
       {/* Pill Capsule Pagination matching exact reference image */}
-      <div className="inline-flex items-center gap-1.5 p-1 rounded-full bg-[#ECEEF1] border border-slate-200/80 shadow-2xs">
+      <div className="inline-flex items-center gap-1.5 p-1 rounded-full bg-[#ECEEF1] dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 shadow-2xs">
         {/* Previous Button */}
         <button
           type="button"
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
           disabled={currentPage <= 1}
           aria-label="Previous Page"
-          className="size-7 sm:size-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-white/60 transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+          className="size-7 sm:size-8 rounded-full flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-white/60 dark:hover:bg-white/10 transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
         >
           <ChevronLeft className="size-4 stroke-[2.2]" />
         </button>
@@ -89,7 +89,7 @@ export function PillPagination({
               className={`min-w-7 sm:min-w-8 h-7 sm:h-8 px-2 rounded-full text-[12px] sm:text-[13px] font-medium flex items-center justify-center transition-all cursor-pointer ${
                 isActive
                   ? "bg-[#D8F836] text-slate-900 font-bold shadow-xs border border-lime-400/40"
-                  : "border border-slate-300/60 bg-white/50 text-slate-600 hover:bg-white hover:text-slate-900"
+                  : "border border-slate-300/60 dark:border-white/10 bg-white/50 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.12] hover:text-slate-900 dark:hover:text-white"
               }`}
             >
               {p}
@@ -103,7 +103,7 @@ export function PillPagination({
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
           disabled={currentPage >= totalPages || totalPages === 0}
           aria-label="Next Page"
-          className="size-7 sm:size-8 rounded-full bg-white text-slate-700 shadow-2xs border border-slate-200/90 hover:bg-slate-50 flex items-center justify-center transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+          className="size-7 sm:size-8 rounded-full bg-white dark:bg-[#1E222D] text-slate-700 dark:text-zinc-200 shadow-2xs border border-slate-200/90 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-center transition-colors disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
         >
           <ChevronRight className="size-4 stroke-[2.2]" />
         </button>

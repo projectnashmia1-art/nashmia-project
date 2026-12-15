@@ -1,15 +1,12 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, lazy, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ForwarderAccount } from "@/lib/forwarders-data";
-import { AddForwarderModal } from "./AddForwarderModal";
 import { ForwarderCardGrid } from "./ForwarderCardGrid";
-import { ForwarderDetailDrawer } from "./ForwarderDetailDrawer";
 import { ForwardersEmptyState } from "./ForwardersEmptyState";
 import { ForwardersHeader } from "./ForwardersHeader";
 import { ForwardersListView } from "./ForwardersListView";
 import { ForwardersSummaryStrip } from "./ForwardersSummaryStrip";
 import { ForwardersToolbar } from "./ForwardersToolbar";
-import { SendTestEmailModal } from "./SendTestEmailModal";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -24,6 +21,20 @@ import {
   DirectoryCardGridSkeleton,
   DirectoryTableSkeleton,
 } from "@/components/nashmia/skeletons/DirectorySkeletons";
+import { DataLoadingErrorState } from "@/components/nashmia/common/DataLoadingErrorState";
+
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadAddForwarderModal = () =>
+  import("./AddForwarderModal").then((m) => ({ default: m.AddForwarderModal }));
+const loadForwarderDetailDrawer = () =>
+  import("./ForwarderDetailDrawer").then((m) => ({ default: m.ForwarderDetailDrawer }));
+const loadSendTestEmailModal = () =>
+  import("./SendTestEmailModal").then((m) => ({ default: m.SendTestEmailModal }));
+
+const AddForwarderModal = lazy(loadAddForwarderModal);
+const ForwarderDetailDrawer = lazy(loadForwarderDetailDrawer);
+const SendTestEmailModal = lazy(loadSendTestEmailModal);
 
 interface ForwardersDirectoryPageProps {
   onOpenMobileMenu?: () => void;
@@ -37,6 +48,9 @@ export function ForwardersDirectoryPage({ onOpenMobileMenu }: ForwardersDirector
   const {
     data: cachedForwarders = [],
     isLoading: isQueryLoading,
+    isError,
+    error,
+    isFetching,
     refetch: refetchForwarders,
   } = useCachedForwarders(userId, { enabled: isConfigured });
 
@@ -60,6 +74,17 @@ export function ForwardersDirectoryPage({ onOpenMobileMenu }: ForwardersDirector
   useEffect(() => {
     setForwarders(cachedForwarders || []);
   }, [cachedForwarders]);
+
+  useEffect(() => {
+    const c1 = scheduleIdlePreload("ForwarderDetailDrawer", loadForwarderDetailDrawer, 250);
+    const c2 = scheduleIdlePreload("AddForwarderModal", loadAddForwarderModal, 380);
+    const c3 = scheduleIdlePreload("SendTestEmailModal", loadSendTestEmailModal, 520);
+    return () => {
+      c1();
+      c2();
+      c3();
+    };
+  }, []);
 
   const isLoading = isQueryLoading && forwarders.length === 0;
 
@@ -280,7 +305,7 @@ export function ForwardersDirectoryPage({ onOpenMobileMenu }: ForwardersDirector
   };
 
   return (
-    <div className="relative z-10 w-full min-w-0 max-w-full space-y-6 text-slate-900 pb-12">
+    <div className="relative z-10 w-full min-w-0 max-w-full space-y-6 text-slate-900 dark:text-zinc-100 pb-12">
       {/* 1. Header with Eyebrow: DIRECTORY, Title: Forwarders & + Add Forwarder Button */}
       <ForwardersHeader onOpenMobileMenu={onOpenMobileMenu} onAddForwarder={handleOpenAddModal} />
 
@@ -314,7 +339,15 @@ export function ForwardersDirectoryPage({ onOpenMobileMenu }: ForwardersDirector
       />
 
       {/* 4. Directory Content */}
-      {isLoading ? (
+      {isError && forwarders.length === 0 ? (
+        <DataLoadingErrorState
+          title="Unable to load forwarders"
+          message="Could not load the forwarders directory from the database. Please verify your connection or click retry."
+          error={error}
+          onRetry={() => refetchForwarders()}
+          isRetrying={isFetching}
+        />
+      ) : isLoading ? (
         viewMode === "grid" ? (
           <DirectoryCardGridSkeleton count={8} />
         ) : (
@@ -352,33 +385,38 @@ export function ForwardersDirectoryPage({ onOpenMobileMenu }: ForwardersDirector
         />
       )}
 
-      {/* Add / Edit Forwarder Modal */}
-      <AddForwarderModal
-        open={isAddModalOpen}
-        onOpenChange={setIsAddModalOpen}
-        onSaveForwarder={handleSaveForwarder}
-        editForwarder={editingForwarder}
-      />
+      <Suspense fallback={null}>
+        {isAddModalOpen && (
+          <AddForwarderModal
+            open={isAddModalOpen}
+            onOpenChange={setIsAddModalOpen}
+            onSaveForwarder={handleSaveForwarder}
+            editForwarder={editingForwarder}
+          />
+        )}
 
-      {/* Slide-Over Forwarder Detail Drawer */}
-      <ForwarderDetailDrawer
-        open={isDetailDrawerOpen}
-        onOpenChange={setIsDetailDrawerOpen}
-        forwarder={selectedForwarder}
-        onEditForwarder={(f) => {
-          setIsDetailDrawerOpen(false);
-          handleOpenEditModal(f);
-        }}
-        onToggleArchive={handleToggleArchive}
-        onOpenTestEmail={handleOpenTestEmail}
-      />
+        {isDetailDrawerOpen && (
+          <ForwarderDetailDrawer
+            open={isDetailDrawerOpen}
+            onOpenChange={setIsDetailDrawerOpen}
+            forwarder={selectedForwarder}
+            onEditForwarder={(f) => {
+              setIsDetailDrawerOpen(false);
+              handleOpenEditModal(f);
+            }}
+            onToggleArchive={handleToggleArchive}
+            onOpenTestEmail={handleOpenTestEmail}
+          />
+        )}
 
-      {/* Send Test Email Modal */}
-      <SendTestEmailModal
-        open={isTestEmailOpen}
-        onOpenChange={setIsTestEmailOpen}
-        forwarder={testEmailForwarder}
-      />
+        {isTestEmailOpen && (
+          <SendTestEmailModal
+            open={isTestEmailOpen}
+            onOpenChange={setIsTestEmailOpen}
+            forwarder={testEmailForwarder}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

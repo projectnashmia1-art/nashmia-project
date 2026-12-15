@@ -385,18 +385,23 @@ export async function extractTextFromPdf(
         }
       }
 
-      // ASCII printables
+      // ASCII printables (excluding internal PDF syntax and object dictionaries)
       const printableMatches = latin1Str.match(/[\x20-\x7E\t\r\n]{3,}/g);
       if (printableMatches) {
         for (const seq of printableMatches) {
           const trimmed = seq.trim();
-          if (
-            trimmed.length >= 3 &&
-            /[a-zA-Z]{2,}/.test(trimmed) &&
-            !trimmed.startsWith("xref") &&
-            !trimmed.startsWith("trailer") &&
-            !/^[0-9\s]+obj$/.test(trimmed)
-          ) {
+          const isPdfSyntax =
+            trimmed.startsWith("%PDF") ||
+            trimmed.startsWith("xref") ||
+            trimmed.startsWith("trailer") ||
+            trimmed.startsWith("startxref") ||
+            /^(<<|\/Type|\/Catalog|\/Pages|\/Kids|\/Count|\/MediaBox|\/Resources|\/Font|\/Length|\/Filter|\/Parent)/i.test(
+              trimmed,
+            ) ||
+            /(<<.*?>>|endobj|endstream|^[0-9\s]+obj$)/i.test(trimmed) ||
+            /^\/[A-Za-z0-9_-]+/.test(trimmed);
+
+          if (trimmed.length >= 3 && /[a-zA-Z]{2,}/.test(trimmed) && !isPdfSyntax) {
             textChunks.push(trimmed);
           }
         }

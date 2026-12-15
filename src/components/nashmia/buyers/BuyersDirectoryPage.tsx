@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, lazy, Suspense } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BuyerAccountFull, BuyerMovementRecord } from "@/lib/buyers-data";
-import { AddBuyerModal } from "./AddBuyerModal";
 import { BuyerCardGrid } from "./BuyerCardGrid";
-import { BuyerDetailDrawer } from "./BuyerDetailDrawer";
 import { BuyersEmptyState } from "./BuyersEmptyState";
 import { BuyersHeader } from "./BuyersHeader";
 import { BuyersListView } from "./BuyersListView";
@@ -16,6 +14,7 @@ import {
   fetchBookingsFromSupabase,
   insertBuyerToSupabase,
   updateBuyerInSupabase,
+  getLocalBookings,
 } from "@/lib/supabase-services";
 import { useCachedBuyers, invalidateCachedBuyers, entityCacheKeys } from "@/lib/cache";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
@@ -24,25 +23,44 @@ import {
   DirectoryCardGridSkeleton,
   DirectoryTableSkeleton,
 } from "@/components/nashmia/skeletons/DirectorySkeletons";
+import { DataLoadingErrorState } from "@/components/nashmia/common/DataLoadingErrorState";
+
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadAddBuyerModal = () =>
+  import("./AddBuyerModal").then((m) => ({ default: m.AddBuyerModal }));
+const loadBuyerDetailDrawer = () =>
+  import("./BuyerDetailDrawer").then((m) => ({ default: m.BuyerDetailDrawer }));
+
+const AddBuyerModal = lazy(loadAddBuyerModal);
+const BuyerDetailDrawer = lazy(loadBuyerDetailDrawer);
 
 interface BuyersDirectoryPageProps {
   onOpenMobileMenu?: () => void;
 }
 
 export function BuyersDirectoryPage({ onOpenMobileMenu }: BuyersDirectoryPageProps) {
-  const { userId, isConfigured } = useAuth();
+  const { userId, organizationId, isConfigured } = useAuth();
   const queryClient = useQueryClient();
 
   // Cached buyers query with query deduplication, navigation cache reuse & background revalidation
   const {
     data: cachedBuyers = [],
     isLoading: isQueryLoading,
+    isError,
+    error,
+    isFetching,
     refetch: refetchBuyers,
   } = useCachedBuyers(userId, { enabled: isConfigured });
 
   const { data: allBookings = [] } = useQuery({
-    queryKey: ["dashboard-bookings", userId],
-    queryFn: () => fetchBookingsFromSupabase(userId),
+    queryKey: ["dashboard-bookings", organizationId || "global"],
+    queryFn: () => fetchBookingsFromSupabase(userId, { organizationId }),
+    initialData: () => {
+      const local = getLocalBookings();
+      return local.length > 0 ? local : undefined;
+    },
+    staleTime: 1000 * 60 * 5,
     enabled: true,
   });
 
@@ -58,6 +76,15 @@ export function BuyersDirectoryPage({ onOpenMobileMenu }: BuyersDirectoryPagePro
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingBuyer, setEditingBuyer] = useState<BuyerAccountFull | null>(null);
   const [selectedBuyer, setSelectedBuyer] = useState<BuyerAccountFull | null>(null);
+
+  useEffect(() => {
+    const c1 = scheduleIdlePreload("BuyerDetailDrawer", loadBuyerDetailDrawer, 250);
+    const c2 = scheduleIdlePreload("AddBuyerModal", loadAddBuyerModal, 400);
+    return () => {
+      c1();
+      c2();
+    };
+  }, []);
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
 
   // Synchronize local state with cache whenever cached data arrives or updates in background
@@ -303,7 +330,7 @@ export function BuyersDirectoryPage({ onOpenMobileMenu }: BuyersDirectoryPagePro
   }, [selectedBuyer, allBookings]);
 
   return (
-    <div className="relative z-10 w-full min-w-0 max-w-full space-y-7 text-slate-900">
+    <div className="relative z-10 w-full min-w-0 max-w-full space-y-7 text-slate-900 dark:text-zinc-100">
       {/* 1. Header with Eyebrow, Title & + Add Buyer Button */}
       <BuyersHeader onOpenMobileMenu={onOpenMobileMenu} onAddBuyer={handleOpenAddModal} />
 
@@ -335,7 +362,15 @@ export function BuyersDirectoryPage({ onOpenMobileMenu }: BuyersDirectoryPagePro
       />
 
       {/* 4. MAIN HERO: Buyer Card Grid (Default) or List View */}
-      {isLoading ? (
+      {isError && buyers.length === 0 ? (
+        <DataLoadingErrorState
+          title="Unable to load buyers"
+          message="Could not load the buyers directory from the database. Please verify your connection or click retry."
+          error={error}
+          onRetry={() => refetchBuyers()}
+          isRetrying={isFetching}
+        />
+      ) : isLoading ? (
         viewMode === "grid" ? (
           <DirectoryCardGridSkeleton count={8} />
         ) : (
@@ -366,26 +401,30 @@ export function BuyersDirectoryPage({ onOpenMobileMenu }: BuyersDirectoryPagePro
         />
       )}
 
-      {/* Add / Edit Buyer Modal */}
-      <AddBuyerModal
-        open={isAddModalOpen}
-        onOpenChange={setIsAddModalOpen}
-        onSaveBuyer={handleSaveBuyer}
-        editBuyer={editingBuyer}
-      />
+      <Suspense fallback={null}>
+        {isAddModalOpen && (
+          <AddBuyerModal
+            open={isAddModalOpen}
+            onOpenChange={setIsAddModalOpen}
+            onSaveBuyer={handleSaveBuyer}
+            editBuyer={editingBuyer}
+          />
+        )}
 
-      {/* Slide-Over Buyer Detail Drawer */}
-      <BuyerDetailDrawer
-        open={isDetailDrawerOpen}
-        onOpenChange={setIsDetailDrawerOpen}
-        buyer={selectedBuyer}
-        movements={selectedBuyerMovements}
-        onEditBuyer={(b) => {
-          setIsDetailDrawerOpen(false);
-          handleOpenEditModal(b);
-        }}
-        onToggleArchive={handleToggleArchive}
-      />
+        {isDetailDrawerOpen && (
+          <BuyerDetailDrawer
+            open={isDetailDrawerOpen}
+            onOpenChange={setIsDetailDrawerOpen}
+            buyer={selectedBuyer}
+            movements={selectedBuyerMovements}
+            onEditBuyer={(b) => {
+              setIsDetailDrawerOpen(false);
+              handleOpenEditModal(b);
+            }}
+            onToggleArchive={handleToggleArchive}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

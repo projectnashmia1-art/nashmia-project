@@ -3,13 +3,10 @@ import {
   Building2,
   Check,
   ChevronDown,
-  Globe,
   Info,
   MapPin,
   Plus,
   Search,
-  Sparkles,
-  Truck,
   UserCheck,
   Warehouse,
 } from "lucide-react";
@@ -284,20 +281,20 @@ export function BookingPartiesSection({
   return (
     <section
       id="section-parties"
-      className="glass-card rounded-[24px] p-6 sm:p-8 transition-all duration-300 hover:shadow-[0_20px_50px_rgba(15,23,42,0.06)]"
+      className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 sm:p-8 shadow-2xs transition-colors"
     >
       {/* Section Header */}
       <div className="mb-6 flex items-start justify-between">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-[#6A80A9]/10 text-xs font-bold text-[#6A80A9]">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-xs font-bold tabular-nums text-white dark:text-zinc-100">
               01
             </span>
-            <h2 className="text-xl font-bold tracking-tight text-black sm:text-2xl">
+            <h2 className="text-xl font-bold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-2xl">
               Booking Parties
             </h2>
           </div>
-          <p className="text-xs text-slate-500 sm:text-sm">
+          <p className="text-xs text-slate-500 dark:text-zinc-400 sm:text-sm">
             Tell us who this movement is for and where the cargo is being collected.
           </p>
         </div>
@@ -308,12 +305,12 @@ export function BookingPartiesSection({
         {/* ACCOUNT / BUYER */}
         <div className="space-y-2" ref={buyerRef}>
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Account / Buyer <span className="text-rose-500">*</span>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+              Account / Buyer <span className="text-rose-500 dark:text-rose-400">*</span>
             </label>
             {selectedBuyer && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#6A80A9]/10 px-2 py-0.5 text-[10px] font-semibold text-[#6A80A9]">
-                <UserCheck className="size-3" />
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-semibold text-slate-800 dark:text-zinc-200">
+                <UserCheck className="size-3 text-slate-950 dark:text-zinc-100" />
                 {selectedBuyer.badge || "Consignee"}
               </span>
             )}
@@ -328,59 +325,67 @@ export function BookingPartiesSection({
                 setSupplierOpen(false);
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-[16px] border bg-white/80 px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#6A80A9]/30",
-                buyerOpen ? "border-[#6A80A9] ring-2 ring-[#6A80A9]/20" : "border-slate-200/90",
-                errors?.buyer && !selectedBuyer && "border-rose-400 bg-rose-50/30",
+                "flex w-full items-center justify-between rounded-xl border bg-white dark:bg-[#161922] px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 cursor-pointer",
+                buyerOpen
+                  ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
+                  : "border-slate-200 dark:border-white/10 hover:dark:border-white/20",
+                errors?.buyer &&
+                  !selectedBuyer &&
+                  "border-rose-400 dark:border-rose-500/60 bg-rose-50/30 dark:bg-rose-500/10",
               )}
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                  <Building2 className="size-4 text-[#6A80A9]" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
+                  <Building2 className="size-4" />
                 </div>
                 <div>
                   {selectedBuyer ? (
                     <div>
                       <div className="flex items-center gap-2">
-                        <p className="font-semibold text-black">{selectedBuyer.name}</p>
+                        <p className="font-semibold text-slate-950 dark:text-zinc-100">
+                          {selectedBuyer.name}
+                        </p>
                         {selectedBuyer.code && (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-medium text-slate-600">
+                          <span className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-1.5 py-0.2 text-[9px] font-medium text-slate-600 dark:text-zinc-400">
                             {selectedBuyer.code}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                         {selectedBuyer.consignee} • {selectedBuyer.country}
                       </p>
                     </div>
                   ) : (
-                    <span className="text-slate-400">Select buyer...</span>
+                    <span className="text-slate-400 dark:text-zinc-500">Select buyer...</span>
                   )}
                 </div>
               </div>
               <ChevronDown
                 className={cn(
-                  "size-4 text-slate-400 transition-transform duration-200",
-                  buyerOpen && "rotate-180 text-black",
+                  "size-4 text-slate-400 dark:text-zinc-500 transition-transform duration-200",
+                  buyerOpen && "rotate-180 text-slate-950 dark:text-zinc-100",
                 )}
               />
             </button>
 
             {/* Error message */}
             {errors?.buyer && !selectedBuyer && (
-              <p className="mt-1 text-[11px] font-medium text-rose-500">{errors.buyer}</p>
+              <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+                {errors.buyer}
+              </p>
             )}
 
             {/* Searchable dropdown menu */}
             {buyerOpen && (
-              <div className="glass-card-strong absolute z-30 mt-2 max-h-72 w-full overflow-hidden rounded-[18px] border border-white/90 p-2 shadow-[0_16px_40px_rgba(15,23,42,0.12)] animate-in fade-in zoom-in-95">
+              <div className="absolute z-30 mt-2 max-h-72 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-2 shadow-xl dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] animate-in fade-in zoom-in-95">
                 <div className="relative mb-2 px-1">
-                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400" />
+                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400 dark:text-zinc-500" />
                   <input
                     type="text"
                     value={buyerSearch}
                     onChange={(e) => setBuyerSearch(e.target.value)}
                     placeholder="Search buyer by name, consignee or country..."
-                    className="w-full rounded-xl border border-slate-200/80 bg-white/95 py-2 pl-9 pr-3 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 pl-9 pr-3 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none"
                     autoFocus
                   />
                 </div>
@@ -396,16 +401,18 @@ export function BookingPartiesSection({
                           setBuyerSearch("");
                         }}
                         className={cn(
-                          "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs transition-colors hover:bg-[#E8F1F3]/80",
+                          "flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer",
                           selectedBuyer?.id === b.id &&
-                            "bg-[#6A80A9]/10 font-semibold text-[#6A80A9]",
+                            "bg-slate-100 dark:bg-white/[0.08] font-semibold text-slate-950 dark:text-white",
                         )}
                       >
                         <div className="min-w-0 pr-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-black truncate">{b.name}</span>
+                            <span className="font-semibold text-slate-950 dark:text-zinc-100 truncate">
+                              {b.name}
+                            </span>
                             {b.code && (
-                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-600">
+                              <span className="shrink-0 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 text-[9px] font-medium text-slate-600 dark:text-zinc-400">
                                 {b.code}
                               </span>
                             )}
@@ -414,39 +421,39 @@ export function BookingPartiesSection({
                               !b.id.includes("buyer-2") &&
                               !b.id.includes("buyer-3") &&
                               !b.id.includes("buyer-4") && (
-                                <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.2 text-[8px] font-bold text-emerald-700">
+                                <span className="shrink-0 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.2 text-[8px] font-bold text-slate-800 dark:text-zinc-200">
                                   REALTIME
                                 </span>
                               )}
                           </div>
-                          <span className="text-[11px] text-slate-500 block truncate">
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 block truncate">
                             {b.consignee} • {b.country}
                           </span>
                         </div>
                         {selectedBuyer?.id === b.id && (
-                          <Check className="size-4 shrink-0 text-[#6A80A9]" />
+                          <Check className="size-4 shrink-0 text-slate-950 dark:text-white" />
                         )}
                       </button>
                     ))
                   ) : (
-                    <div className="py-4 text-center text-xs text-slate-400">
+                    <div className="py-4 text-center text-xs text-slate-400 dark:text-zinc-500">
                       No buyers found for "{buyerSearch}"
                     </div>
                   )}
                 </div>
 
                 {/* Quick Add Buyer Footer Button */}
-                <div className="mt-2 border-t border-slate-100 pt-2 px-1">
+                <div className="mt-2 border-t border-slate-100 dark:border-white/[0.06] pt-2 px-1">
                   <button
                     type="button"
                     onClick={() => {
                       setIsQuickAddOpen(true);
                       setBuyerOpen(false);
                     }}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#6A80A9]/10 py-2 text-xs font-semibold text-[#6A80A9] transition-colors hover:bg-[#6A80A9]/20"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 text-xs font-semibold text-slate-950 dark:text-zinc-100 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
                   >
                     <Plus className="size-3.5" />
-                    <span>Add New Buyer to Supabase</span>
+                    <span>Add New Buyer</span>
                   </button>
                 </div>
               </div>
@@ -457,12 +464,12 @@ export function BookingPartiesSection({
         {/* PICKUP VENDOR / SUPPLIER */}
         <div className="space-y-2" ref={supplierRef}>
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Pickup Vendor / Supplier <span className="text-rose-500">*</span>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+              Pickup Vendor / Supplier <span className="text-rose-500 dark:text-rose-400">*</span>
             </label>
             {selectedSupplier && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                <Warehouse className="size-3" />
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-semibold text-slate-800 dark:text-zinc-200">
+                <Warehouse className="size-3 text-slate-950 dark:text-zinc-100" />
                 Origin
               </span>
             )}
@@ -477,59 +484,67 @@ export function BookingPartiesSection({
                 setBuyerOpen(false);
               }}
               className={cn(
-                "flex w-full items-center justify-between rounded-[16px] border bg-white/80 px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#6A80A9]/30",
-                supplierOpen ? "border-[#6A80A9] ring-2 ring-[#6A80A9]/20" : "border-slate-200/90",
-                errors?.supplier && !selectedSupplier && "border-rose-400 bg-rose-50/30",
+                "flex w-full items-center justify-between rounded-xl border bg-white dark:bg-[#161922] px-4 py-3.5 text-left text-sm transition-all focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 cursor-pointer",
+                supplierOpen
+                  ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
+                  : "border-slate-200 dark:border-white/10 hover:dark:border-white/20",
+                errors?.supplier &&
+                  !selectedSupplier &&
+                  "border-rose-400 dark:border-rose-500/60 bg-rose-50/30 dark:bg-rose-500/10",
               )}
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                  <Warehouse className="size-4 text-[#6A80A9]" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
+                  <Warehouse className="size-4" />
                 </div>
                 <div>
                   {selectedSupplier ? (
                     <div>
                       <div className="flex items-center gap-2">
-                        <p className="font-semibold text-black">{selectedSupplier.name}</p>
+                        <p className="font-semibold text-slate-950 dark:text-zinc-100">
+                          {selectedSupplier.name}
+                        </p>
                         {selectedSupplier.country && (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-medium text-slate-600">
+                          <span className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-1.5 py-0.2 text-[9px] font-medium text-slate-600 dark:text-zinc-400">
                             {selectedSupplier.country}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                         {selectedSupplier.city} • {selectedSupplier.loadPoint}
                       </p>
                     </div>
                   ) : (
-                    <span className="text-slate-400">Select supplier...</span>
+                    <span className="text-slate-400 dark:text-zinc-500">Select supplier...</span>
                   )}
                 </div>
               </div>
               <ChevronDown
                 className={cn(
-                  "size-4 text-slate-400 transition-transform duration-200",
-                  supplierOpen && "rotate-180 text-black",
+                  "size-4 text-slate-400 dark:text-zinc-500 transition-transform duration-200",
+                  supplierOpen && "rotate-180 text-slate-950 dark:text-zinc-100",
                 )}
               />
             </button>
 
             {/* Error message */}
             {errors?.supplier && !selectedSupplier && (
-              <p className="mt-1 text-[11px] font-medium text-rose-500">{errors.supplier}</p>
+              <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+                {errors.supplier}
+              </p>
             )}
 
             {/* Searchable dropdown menu */}
             {supplierOpen && (
-              <div className="glass-card-strong absolute z-30 mt-2 max-h-72 w-full overflow-hidden rounded-[18px] border border-white/90 p-2 shadow-[0_16px_40px_rgba(15,23,42,0.12)] animate-in fade-in zoom-in-95">
+              <div className="absolute z-30 mt-2 max-h-72 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-2 shadow-xl dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] animate-in fade-in zoom-in-95">
                 <div className="relative mb-2 px-1">
-                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400" />
+                  <Search className="absolute left-3.5 top-2.5 size-3.5 text-slate-400 dark:text-zinc-500" />
                   <input
                     type="text"
                     value={supplierSearch}
                     onChange={(e) => setSupplierSearch(e.target.value)}
                     placeholder="Search supplier, load point or city..."
-                    className="w-full rounded-xl border border-slate-200/80 bg-white/95 py-2 pl-9 pr-3 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 pl-9 pr-3 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none"
                     autoFocus
                   />
                 </div>
@@ -545,52 +560,54 @@ export function BookingPartiesSection({
                           setSupplierSearch("");
                         }}
                         className={cn(
-                          "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs transition-colors hover:bg-[#E8F1F3]/80",
+                          "flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer",
                           selectedSupplier?.id === s.id &&
-                            "bg-[#6A80A9]/10 font-semibold text-[#6A80A9]",
+                            "bg-slate-100 dark:bg-white/[0.08] font-semibold text-slate-950 dark:text-white",
                         )}
                       >
                         <div className="min-w-0 pr-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-black truncate">{s.name}</span>
+                            <span className="font-semibold text-slate-950 dark:text-zinc-100 truncate">
+                              {s.name}
+                            </span>
                             {s.id.startsWith("sup-") &&
                               !s.id.includes("sup-1") &&
                               !s.id.includes("sup-2") &&
                               !s.id.includes("sup-3") &&
                               !s.id.includes("sup-4") && (
-                                <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.2 text-[8px] font-bold text-emerald-700">
+                                <span className="shrink-0 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.2 text-[8px] font-bold text-slate-800 dark:text-zinc-200">
                                   REALTIME
                                 </span>
                               )}
                           </div>
-                          <span className="text-[11px] text-slate-500 block truncate">
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 block truncate">
                             Load Point: {s.loadPoint} ({s.city})
                           </span>
                         </div>
                         {selectedSupplier?.id === s.id && (
-                          <Check className="size-4 shrink-0 text-[#6A80A9]" />
+                          <Check className="size-4 shrink-0 text-slate-950 dark:text-white" />
                         )}
                       </button>
                     ))
                   ) : (
-                    <div className="py-4 text-center text-xs text-slate-400">
+                    <div className="py-4 text-center text-xs text-slate-400 dark:text-zinc-500">
                       No suppliers found for "{supplierSearch}"
                     </div>
                   )}
                 </div>
 
                 {/* Quick Add Supplier Footer Button */}
-                <div className="mt-2 border-t border-slate-100 pt-2 px-1">
+                <div className="mt-2 border-t border-slate-100 dark:border-white/[0.06] pt-2 px-1">
                   <button
                     type="button"
                     onClick={() => {
                       setIsQuickSupplierOpen(true);
                       setSupplierOpen(false);
                     }}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#6A80A9]/10 py-2 text-xs font-semibold text-[#6A80A9] transition-colors hover:bg-[#6A80A9]/20"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] py-2 text-xs font-semibold text-slate-950 dark:text-zinc-100 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
                   >
                     <Plus className="size-3.5" />
-                    <span>Add New Supplier to Supabase</span>
+                    <span>Add New Supplier</span>
                   </button>
                 </div>
               </div>
@@ -601,29 +618,32 @@ export function BookingPartiesSection({
 
       {/* AUTOMATIC LOAD POINT DISPLAY PANEL */}
       {selectedSupplier && (
-        <div className="mt-6 rounded-[18px] border border-[#C7D5BF]/80 bg-gradient-to-r from-[#C7D5BF]/15 via-white/80 to-[#E8F1F3]/30 p-4.5 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] animate-in fade-in duration-300">
+        <div className="mt-6 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-4.5 animate-in fade-in duration-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#C7D5BF]/50 text-[#2D3C26] shadow-sm">
-                <MapPin className="size-4.5" />
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
+                <MapPin className="size-4" />
               </div>
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                     Load Point (Origin Depot)
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#2D3C26]/10 px-2 py-0.5 text-[10px] font-semibold text-[#2D3C26]">
-                    <Sparkles className="size-2.5" />
+                  <span className="inline-flex items-center rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-zinc-300">
                     Auto-Populated
                   </span>
                 </div>
-                <p className="text-base font-bold text-black">{selectedSupplier.loadPoint}</p>
-                <p className="text-xs text-slate-600">{selectedSupplier.address}</p>
+                <p className="text-base font-bold text-slate-950 dark:text-zinc-100">
+                  {selectedSupplier.loadPoint}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  {selectedSupplier.address}
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 rounded-xl border border-white/80 bg-white/70 px-3 py-2 text-xs text-slate-600 shadow-sm backdrop-blur-sm sm:max-w-[260px]">
-              <Info className="size-4 shrink-0 text-[#6A80A9]" />
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-3 py-2 text-xs text-slate-600 dark:text-zinc-400 sm:max-w-[260px]">
+              <Info className="size-4 shrink-0 text-slate-700 dark:text-zinc-300" />
               <span className="text-[11px] leading-tight">
                 Load point automatically populated from supplier directory.
               </span>
@@ -634,33 +654,37 @@ export function BookingPartiesSection({
 
       {/* QUICK ADD BUYER MODAL */}
       <Dialog open={isQuickAddOpen} onOpenChange={setIsQuickAddOpen}>
-        <DialogContent className="w-full sm:max-w-[480px] max-h-[92vh] overflow-y-auto sm:rounded-[28px] bg-white p-5 sm:p-6 shadow-2xl focus:outline-none [scrollbar-width:thin]">
+        <DialogContent className="w-full sm:max-w-[480px] max-h-[92vh] overflow-y-auto sm:rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] focus:outline-none [scrollbar-width:thin]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg font-bold text-black">
-              <Building2 className="size-5 text-[#6A80A9]" />
-              Add New Buyer to Supabase
+            <DialogTitle className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-950 dark:text-zinc-100">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
+                <Building2 className="size-4" />
+              </span>
+              Add New Buyer
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              New buyers are saved to Supabase in real-time and automatically available across all
-              booking and directory views.
+            <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400">
+              New buyers are saved in real-time and automatically available across all booking and
+              directory views.
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleQuickAddSubmit} className="space-y-3.5 py-2">
             <div>
-              <label className="text-xs font-semibold text-slate-700">Buyer / Brand Name *</label>
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                Buyer / Brand Name *
+              </label>
               <input
                 type="text"
                 value={quickBuyerName}
                 onChange={(e) => setQuickBuyerName(e.target.value)}
                 placeholder="e.g. Al-Noor Global Trading"
                 required
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Consignee Legal Company
               </label>
               <input
@@ -668,7 +692,7 @@ export function BookingPartiesSection({
                 value={quickCompanyName}
                 onChange={(e) => setQuickCompanyName(e.target.value)}
                 placeholder="e.g. Al-Noor Logistics Ltd"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
               />
             </div>
 
@@ -687,8 +711,8 @@ export function BookingPartiesSection({
                 ]}
                 placeholder="Country"
                 size="sm"
-                activeColor="blue"
-                triggerClassName="w-full h-9.5 text-xs mt-1"
+                activeColor="slate"
+                triggerClassName="w-full h-9.5 text-xs mt-1 bg-white dark:bg-[#161922]"
               />
 
               <LifecycleDropdownSelect
@@ -704,31 +728,35 @@ export function BookingPartiesSection({
                 ]}
                 placeholder="Destination Port"
                 size="sm"
-                activeColor="blue"
-                triggerClassName="w-full h-9.5 text-xs mt-1"
+                activeColor="slate"
+                triggerClassName="w-full h-9.5 text-xs mt-1 bg-white dark:bg-[#161922]"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700">Contact Person</label>
+                <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                  Contact Person
+                </label>
                 <input
                   type="text"
                   value={quickContactPerson}
                   onChange={(e) => setQuickContactPerson(e.target.value)}
                   placeholder="e.g. Tariq Khan"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">Phone / WhatsApp</label>
+                <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                  Phone / WhatsApp
+                </label>
                 <input
                   type="text"
                   value={quickPhone}
                   onChange={(e) => setQuickPhone(e.target.value)}
                   placeholder="+44 7911 123456"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
                 />
               </div>
             </div>
@@ -737,16 +765,16 @@ export function BookingPartiesSection({
               <button
                 type="button"
                 onClick={() => setIsQuickAddOpen(false)}
-                className="w-full sm:w-auto rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSavingBuyer}
-                className="w-full sm:w-auto rounded-xl bg-[#6A80A9] px-5 py-2 text-xs font-semibold text-white transition-all hover:bg-[#586C8F] disabled:opacity-50 cursor-pointer"
+                className="w-full sm:w-auto rounded-lg bg-slate-950 dark:bg-white px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 transition-colors hover:bg-slate-800 dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
               >
-                {isSavingBuyer ? "Saving to Supabase..." : "Save & Select Buyer"}
+                {isSavingBuyer ? "Saving..." : "Save & Select Buyer"}
               </button>
             </DialogFooter>
           </form>
@@ -755,21 +783,23 @@ export function BookingPartiesSection({
 
       {/* QUICK ADD SUPPLIER MODAL */}
       <Dialog open={isQuickSupplierOpen} onOpenChange={setIsQuickSupplierOpen}>
-        <DialogContent className="w-full sm:max-w-[480px] max-h-[92vh] overflow-y-auto sm:rounded-[28px] bg-white p-5 sm:p-6 shadow-2xl focus:outline-none [scrollbar-width:thin]">
+        <DialogContent className="w-full sm:max-w-[480px] max-h-[92vh] overflow-y-auto sm:rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] focus:outline-none [scrollbar-width:thin]">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg font-bold text-black">
-              <Warehouse className="size-5 text-[#6A80A9]" />
-              Add New Supplier to Supabase
+            <DialogTitle className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-950 dark:text-zinc-100">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
+                <Warehouse className="size-4" />
+              </span>
+              Add New Supplier
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              New suppliers are saved to Supabase in real-time and automatically available across
-              booking and supplier directory views.
+            <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400">
+              New suppliers are saved in real-time and automatically available across booking and
+              supplier directory views.
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleQuickAddSupplierSubmit} className="space-y-3.5 py-2">
             <div>
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Supplier / Vendor Name *
               </label>
               <input
@@ -778,19 +808,19 @@ export function BookingPartiesSection({
                 onChange={(e) => setQuickSupplierName(e.target.value)}
                 placeholder="e.g. Thames River Textiles Ltd"
                 required
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700">City</label>
+                <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">City</label>
                 <input
                   type="text"
                   value={quickSupplierCity}
                   onChange={(e) => setQuickSupplierCity(e.target.value)}
                   placeholder="e.g. Manchester"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
                 />
               </div>
 
@@ -808,13 +838,13 @@ export function BookingPartiesSection({
                 ]}
                 placeholder="Country"
                 size="sm"
-                activeColor="blue"
-                triggerClassName="w-full h-9.5 text-xs mt-1"
+                activeColor="slate"
+                triggerClassName="w-full h-9.5 text-xs mt-1 bg-white dark:bg-[#161922]"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Load Point / Depot Name
               </label>
               <input
@@ -822,12 +852,12 @@ export function BookingPartiesSection({
                 value={quickLoadPoint}
                 onChange={(e) => setQuickLoadPoint(e.target.value)}
                 placeholder="e.g. Manchester Central Depot Bay 4"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
               />
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Physical Pickup Address
               </label>
               <input
@@ -835,30 +865,34 @@ export function BookingPartiesSection({
                 value={quickSupplierAddress}
                 onChange={(e) => setQuickSupplierAddress(e.target.value)}
                 placeholder="e.g. Unit 4, Trafford Park Logistics Gateway"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700">Contact Person</label>
+                <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                  Contact Person
+                </label>
                 <input
                   type="text"
                   value={quickSupplierContact}
                   onChange={(e) => setQuickSupplierContact(e.target.value)}
                   placeholder="e.g. James Wilson"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700">Phone / WhatsApp</label>
+                <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                  Phone / WhatsApp
+                </label>
                 <input
                   type="text"
                   value={quickSupplierPhone}
                   onChange={(e) => setQuickSupplierPhone(e.target.value)}
                   placeholder="+44 161 999 1234"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-black placeholder:text-slate-400 focus:border-[#6A80A9] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2.5 text-xs text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10"
                 />
               </div>
             </div>
@@ -867,16 +901,16 @@ export function BookingPartiesSection({
               <button
                 type="button"
                 onClick={() => setIsQuickSupplierOpen(false)}
-                className="w-full sm:w-auto rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSavingSupplier}
-                className="w-full sm:w-auto rounded-xl bg-[#6A80A9] px-5 py-2 text-xs font-semibold text-white transition-all hover:bg-[#586C8F] disabled:opacity-50 cursor-pointer"
+                className="w-full sm:w-auto rounded-lg bg-slate-950 dark:bg-white px-5 py-2 text-xs font-semibold text-white dark:text-slate-950 transition-colors hover:bg-slate-800 dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
               >
-                {isSavingSupplier ? "Saving to Supabase..." : "Save & Select Supplier"}
+                {isSavingSupplier ? "Saving..." : "Save & Select Supplier"}
               </button>
             </DialogFooter>
           </form>

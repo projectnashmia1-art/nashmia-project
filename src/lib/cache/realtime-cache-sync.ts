@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { RealtimePostgresChangesPayload } from "@supabase/supabase-js";
-import type { FullBookingRecord } from "@/lib/supabase-services";
+import { type FullBookingRecord, getLocalBuyers, getLocalSuppliers } from "@/lib/supabase-services";
 import type { BookingRequestRecord } from "@/types/requests";
 import { mapBookingRecordToRequest } from "@/lib/requests-data";
 import { saveCutOffsForMovement, type MovementCutOffDates } from "@/lib/movement-cutoff-service";
@@ -51,6 +51,84 @@ function matchesRequest(request: BookingRequestRecord, identifiers: string[]): b
   );
 }
 
+function stitchRealtimeBooking(
+  rawRow: Record<string, unknown>,
+  existing?: FullBookingRecord,
+): FullBookingRecord {
+  const buyerId = (rawRow.buyer_id as string) || existing?.buyer_id;
+  const supplierId = (rawRow.supplier_id as string) || existing?.supplier_id;
+  const forwarderId = (rawRow.forwarder_id as string) || existing?.forwarder_id;
+
+  const localBuyers = getLocalBuyers();
+  const localSuppliers = getLocalSuppliers();
+
+  const foundBuyer = buyerId ? localBuyers.find((b) => b.id === buyerId) : undefined;
+  const foundSupplier = supplierId ? localSuppliers.find((s) => s.id === supplierId) : undefined;
+
+  const resolvedBuyer =
+    (rawRow.buyer as unknown) ||
+    existing?.buyer ||
+    (foundBuyer
+      ? {
+          id: foundBuyer.id,
+          name: foundBuyer.name,
+          company_name: foundBuyer.company || foundBuyer.name,
+          country: foundBuyer.country,
+        }
+      : null);
+
+  const resolvedSupplier =
+    (rawRow.supplier as unknown) ||
+    existing?.supplier ||
+    (foundSupplier
+      ? {
+          id: foundSupplier.id,
+          name: foundSupplier.name,
+          company_name: foundSupplier.companyName || foundSupplier.name,
+          city: foundSupplier.city,
+          country: foundSupplier.country,
+        }
+      : null);
+
+  const resolvedBuyerName =
+    (rawRow.buyer_name as string) ||
+    existing?.buyer_name ||
+    (resolvedBuyer as { name?: string; company_name?: string })?.name ||
+    (resolvedBuyer as { company_name?: string })?.company_name ||
+    foundBuyer?.name ||
+    foundBuyer?.company ||
+    "";
+
+  const resolvedSupplierName =
+    (rawRow.supplier_name as string) ||
+    existing?.supplier_name ||
+    (resolvedSupplier as { name?: string; company_name?: string })?.name ||
+    (resolvedSupplier as { company_name?: string })?.company_name ||
+    foundSupplier?.name ||
+    foundSupplier?.companyName ||
+    "";
+
+  const resolvedForwarderName =
+    (rawRow.forwarder_name as string) ||
+    existing?.forwarder_name ||
+    (rawRow.forwarder as { name?: string })?.name ||
+    existing?.forwarder?.company_name ||
+    "";
+
+  return {
+    ...existing,
+    ...rawRow,
+    buyer_id: buyerId,
+    supplier_id: supplierId,
+    forwarder_id: forwarderId,
+    buyer: resolvedBuyer,
+    supplier: resolvedSupplier,
+    buyer_name: resolvedBuyerName,
+    supplier_name: resolvedSupplierName,
+    forwarder_name: resolvedForwarderName,
+  } as unknown as FullBookingRecord;
+}
+
 /**
  * Surgically update cache when a `bookings` table realtime event is received.
  * Updates only the affected booking record in query cache without full refetches.
@@ -86,15 +164,21 @@ export function applyBookingRealtimeUpdate(
     }
 
     if (eventType === "INSERT") {
-      const exists = prev.some((b) => matchesBooking(b, targetIdentifiers));
-      if (exists) return prev;
-      const newRecord = targetRow as unknown as FullBookingRecord;
-      return [newRecord, ...prev];
+      const existing = prev.find((b) => matchesBooking(b, targetIdentifiers));
+      if (existing) {
+        return prev.map((b) =>
+          matchesBooking(b, targetIdentifiers) ? stitchRealtimeBooking(targetRow, b) : b,
+        );
+      }
+      const stitched = stitchRealtimeBooking(targetRow);
+      return [stitched, ...prev];
     }
 
     if (eventType === "UPDATE") {
       return prev.map((b) => {
         if (!matchesBooking(b, targetIdentifiers)) return b;
+
+        const stitched = stitchRealtimeBooking(targetRow, b);
 
         const rawTargetStatus = targetRow.status ? String(targetRow.status) : b.status;
         const normalizedTargetLower = rawTargetStatus ? rawTargetStatus.toLowerCase() : "";
@@ -124,8 +208,7 @@ export function applyBookingRealtimeUpdate(
               : b.confirmation_status;
 
         return {
-          ...b,
-          ...targetRow,
+          ...stitched,
           status: effectiveStatus,
           confirmation_status: effectiveConfStatus,
           confirmed_at: targetRow.confirmed_at
@@ -138,9 +221,6 @@ export function applyBookingRealtimeUpdate(
             : isConfirmed
               ? b.confirmed_by || "Forwarder"
               : b.confirmed_by,
-          forwarder_name: targetRow.forwarder_name
-            ? String(targetRow.forwarder_name)
-            : b.forwarder_name,
           vessel_name: targetRow.vessel_name ? String(targetRow.vessel_name) : b.vessel_name,
           voyage_number: targetRow.voyage_number
             ? String(targetRow.voyage_number)
@@ -168,7 +248,8 @@ export function applyBookingRealtimeUpdate(
         return prev.filter((r) => !matchesRequest(r, targetIdentifiers));
       }
 
-      const mapped = mapBookingRecordToRequest(targetRow as unknown as FullBookingRecord);
+      const stitched = stitchRealtimeBooking(targetRow);
+      const mapped = mapBookingRecordToRequest(stitched);
 
       if (eventType === "INSERT") {
         const exists = prev.some((r) => matchesRequest(r, targetIdentifiers));
@@ -268,7 +349,8 @@ export function applyBookingRealtimeUpdate(
       return prev.filter((r) => !matchesRequest(r, targetIdentifiers));
     }
 
-    const mapped = mapBookingRecordToRequest(targetRow as unknown as FullBookingRecord);
+    const stitched = stitchRealtimeBooking(targetRow);
+    const mapped = mapBookingRecordToRequest(stitched);
 
     if (eventType === "INSERT") {
       const exists = prev.some((r) => matchesRequest(r, targetIdentifiers));
@@ -367,6 +449,32 @@ export function applyBookingRealtimeUpdate(
       saveCutOffsForMovement(effectiveMovRef, rowCutOffs, String(targetRow.id || ""));
     } catch (cutoffErr) {
       console.warn("[applyBookingRealtimeUpdate] Notice syncing cut-offs:", cutoffErr);
+    }
+  }
+
+  // Cross-component realtime notifications
+  if (typeof window !== "undefined" && effectiveMovRef) {
+    const stitchedBroadcast = stitchRealtimeBooking(targetRow);
+    window.dispatchEvent(
+      new CustomEvent("nashmia_bookings_updated", {
+        detail: { updated: true, movementNumber: effectiveMovRef, booking: stitchedBroadcast },
+      }),
+    );
+    window.dispatchEvent(
+      new CustomEvent("supabase_realtime_bookings_change", {
+        detail: { updated: true, movementNumber: effectiveMovRef, booking: stitchedBroadcast },
+      }),
+    );
+    if (rowCutOffs) {
+      window.dispatchEvent(
+        new CustomEvent("nashmia_movement_cutoff_updated", {
+          detail: {
+            movementIdentifier: effectiveMovRef,
+            cutOffs: rowCutOffs,
+            deadlines: targetRow.cut_off_deadlines || rowCutOffs.deadlines || [],
+          },
+        }),
+      );
     }
   }
 
@@ -656,9 +764,10 @@ export function applyEmailMessageRealtimeUpdate(
  * Surgically update cache when a `notifications` table realtime event is received.
  */
 export function applyNotificationRealtimeUpdate(
-  _queryClient: QueryClient,
+  queryClient: QueryClient,
   payload: RealtimePostgresChangesPayload<Record<string, unknown>>,
 ): void {
+  void queryClient.invalidateQueries({ queryKey: ["notifications"] });
   if (typeof window === "undefined") return;
 
   const { eventType, new: newRow, old: oldRow } = payload;

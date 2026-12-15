@@ -15,6 +15,8 @@ import { fetchEmailsFromSupabase, saveLocalEmail } from "./email-services";
 import { INITIAL_REQUESTS } from "./requests-data";
 import { getLocalBookings, safeUuid } from "./supabase-services";
 import { extractMovementNumber } from "./movement-lifecycle";
+import { isBookingRelatedEmail } from "./booking-email-filter";
+import { subscribeRealtimeEmails } from "./email-realtime-client";
 import {
   generateAllCutOffReminders,
   scheduleCutOffReminders,
@@ -443,7 +445,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
               const refMatch = `${n.title || ""} ${n.message || ""}`.match(
                 /\b(MOV-\d{4}-\d{3,6}|BK-[A-Z0-9-]+|REQ-[A-Z0-9-]+|REF-[A-Z0-9-]+|NASH-[A-Z0-9-]+)\b/i,
               );
-              const bookingRef = refMatch ? refMatch[1].toUpperCase() : undefined;
+              const linkRefMatch = (n.link || "").match(/[?&]ref=([^&#]+)/i);
+              const bookingRef = refMatch
+                ? refMatch[1].toUpperCase()
+                : linkRefMatch
+                  ? decodeURIComponent(linkRefMatch[1]).toUpperCase()
+                  : undefined;
 
               let derivedType: NotificationType = "system";
               let derivedIcon: NotificationItem["icon"] = "sparkles";
@@ -468,6 +475,12 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
                 derivedIcon = "mail";
               }
 
+              const resolvedLink =
+                n.link ||
+                (bookingRef
+                  ? `/movements?ref=${encodeURIComponent(bookingRef)}&openDrawer=true${isCutoff ? "&tab=cutoffs" : isDoc ? "&tab=documents" : ""}`
+                  : "/requests");
+
               generatedItems.push({
                 id: notifId,
                 icon: derivedIcon,
@@ -480,7 +493,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
                 category: cat,
                 type: derivedType,
                 bookingReference: bookingRef,
-                linkUrl: n.link || "/requests",
+                linkUrl: resolvedLink,
               });
             });
           }
@@ -571,7 +584,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
         });
       }
 
-      // 4. Incorporate live Gmail Messages if connected (only replies)
+      // 4. Incorporate live Gmail Messages if connected (strictly booking emails only)
       const liveGmail = gmailLiveMessagesRef.current || [];
       liveGmail.forEach((msg) => {
         const timestamp = new Date(msg.date || Date.now()).getTime();
@@ -579,12 +592,17 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
 
         if (timestamp <= clearedAt || dismissedIds.has(notifId)) return;
 
-        const isReply =
-          msg.subject.toLowerCase().startsWith("re:") ||
-          msg.snippet.toLowerCase().includes("booking") ||
-          msg.labelIds.includes("INBOX");
+        const bookingCheck = isBookingRelatedEmail({
+          subject: msg.subject,
+          body: msg.body,
+          snippet: msg.snippet,
+          fromEmail: msg.fromEmail || msg.from,
+          fromName: msg.fromName,
+          toEmail: msg.toEmail || msg.to,
+          attachments: msg.attachments || [],
+        });
 
-        if (!isReply) return;
+        if (!bookingCheck.isBookingEmail) return;
 
         const cat = categorizeNotificationDate(msg.date || new Date());
         const timeStr = formatNotificationRelativeTime(msg.date || new Date());
@@ -1022,6 +1040,66 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       addItemDeduplicated(notifItem);
     }
   }, [gmail?.liveMessages, addItemDeduplicated]);
+
+  // Listen to real-time SSE server push events so incoming booking emails notify immediately (<50ms)
+  useEffect(() => {
+    const unsubscribe = subscribeRealtimeEmails((payload) => {
+      if (payload.event !== "email:new" || !payload.email) return;
+      const incoming = payload.email;
+      if (incoming.direction === "outbound") return;
+
+      const msgKey = incoming.gmailMessageId || incoming.id;
+      if (msgKey && seenGmailIdsRef.current.has(msgKey)) return;
+      if (msgKey) seenGmailIdsRef.current.add(msgKey);
+
+      const senderName = incoming.fromName || incoming.fromEmail || "Forwarder";
+      const subject = incoming.subject || "(No Subject)";
+      const snippet = (incoming.snippet || incoming.body || "").slice(0, 90);
+      const bookingRef = incoming.movementNumber || incoming.bookingReference || undefined;
+
+      const isConfirmed =
+        incoming.confirmationStatus === "CONFIRMED" ||
+        payload.confirmationStatus === "CONFIRMED" ||
+        subject.toLowerCase().includes("booking confirmed");
+
+      const notifTitle = isConfirmed
+        ? `Booking Confirmed: ${bookingRef || subject.slice(0, 30)}`
+        : `Booking Email: ${bookingRef ? bookingRef + " - " : ""}${subject.replace(/^Re:\s*/i, "").slice(0, 32)}`;
+
+      const notifMsg = `From ${senderName}: "${snippet}"`;
+      const notifItem: NotificationItem = {
+        id: `gmail-live-${msgKey || Date.now()}`,
+        icon: isConfirmed ? "check" : "reply",
+        title: notifTitle,
+        time: "Just now",
+        timestamp: Date.now(),
+        description: notifMsg,
+        rawDescription: notifMsg,
+        unread: true,
+        category: "today",
+        type: isConfirmed ? "booking_confirmed" : "booking_reply",
+        bookingReference: bookingRef,
+        senderName,
+        senderEmail: incoming.fromEmail,
+        linkUrl: `/emails?emailId=${encodeURIComponent(incoming.id)}`,
+      };
+
+      addItemDeduplicated(notifItem);
+
+      const toastSig = `sse-toast:${msgKey || subject}`;
+      if (shouldShowToast(toastSig, 6000)) {
+        if (isConfirmed) {
+          showPillToast.success(notifMsg, notifTitle, bookingRef);
+        } else {
+          showPillToast.comment(notifMsg, notifTitle, bookingRef);
+        }
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [addItemDeduplicated]);
 
   const markAsRead = useCallback((id: string) => {
     addReadId(id);

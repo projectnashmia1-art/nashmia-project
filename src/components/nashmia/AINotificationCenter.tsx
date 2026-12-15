@@ -122,35 +122,35 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
 
   const renderIcon = (type: NotificationItem["icon"], itemType: NotificationItem["type"]) => {
     if (itemType === "cutoff_reminder" || type === "alert") {
-      return <Timer className="size-4.5 text-amber-600 stroke-[2.2]" />;
+      return <Timer className="size-4.5 text-amber-600 dark:text-amber-400 stroke-[2.2]" />;
     }
     if (itemType === "booking_reply" || itemType === "quote_received" || type === "reply") {
-      return <MessageSquareReply className="size-4.5 text-emerald-600 stroke-[2.2]" />;
+      return <MessageSquareReply className="size-4.5 text-emerald-600 dark:text-emerald-400 stroke-[2.2]" />;
     }
     if (itemType === "booking_request" || type === "mail") {
-      return <Send className="size-4.5 text-[#0FA3B1] stroke-[2.2]" />;
+      return <Send className="size-4.5 text-slate-900 dark:text-zinc-100 stroke-[2.2]" />;
     }
     if (itemType === "booking_confirmed" || type === "check") {
-      return <CheckCircle2 className="size-4.5 text-blue-600 stroke-[2]" />;
+      return <CheckCircle2 className="size-4.5 text-blue-600 dark:text-blue-400 stroke-[2]" />;
     }
     if (itemType === "document_uploaded" || type === "package") {
-      return <Package className="size-4.5 text-indigo-600 stroke-[2]" />;
+      return <Package className="size-4.5 text-indigo-600 dark:text-indigo-400 stroke-[2]" />;
     }
     switch (type) {
       case "sparkles":
-        return <Sparkles className="size-4.5 text-purple-600 stroke-[2]" />;
+        return <Sparkles className="size-4.5 text-purple-600 dark:text-purple-400 stroke-[2]" />;
       case "check":
-        return <CheckCircle2 className="size-4.5 text-blue-600 stroke-[2]" />;
+        return <CheckCircle2 className="size-4.5 text-blue-600 dark:text-blue-400 stroke-[2]" />;
       case "shield":
-        return <ShieldCheck className="size-4.5 text-indigo-600 stroke-[2]" />;
+        return <ShieldCheck className="size-4.5 text-indigo-600 dark:text-indigo-400 stroke-[2]" />;
       case "package":
-        return <Package className="size-4.5 text-amber-600 stroke-[2]" />;
+        return <Package className="size-4.5 text-amber-600 dark:text-amber-400 stroke-[2]" />;
       case "trend":
-        return <TrendingUp className="size-4.5 text-slate-700 stroke-[2]" />;
+        return <TrendingUp className="size-4.5 text-slate-700 dark:text-zinc-300 stroke-[2]" />;
       case "wrench":
-        return <Wrench className="size-4.5 text-slate-700 stroke-[2]" />;
+        return <Wrench className="size-4.5 text-slate-700 dark:text-zinc-300 stroke-[2]" />;
       default:
-        return <Lightbulb className="size-4.5 text-slate-700 stroke-[2]" />;
+        return <Lightbulb className="size-4.5 text-slate-700 dark:text-zinc-300 stroke-[2]" />;
     }
   };
 
@@ -158,7 +158,16 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
     markAsRead(item.id);
     onClose?.();
 
-    const ref = item.bookingReference?.trim();
+    const isCutoff =
+      item.type === "cutoff_reminder" ||
+      item.type === "cutoff_updated" ||
+      item.linkUrl?.includes("tab=cutoffs") ||
+      (item.title || "").toLowerCase().includes("cut-off") ||
+      (item.title || "").toLowerCase().includes("cutoff") ||
+      (typeof item.description === "string" &&
+        (item.description.toLowerCase().includes("cut-off") ||
+          item.description.toLowerCase().includes("cutoff")));
+
     const isDoc =
       item.type === "document_uploaded" ||
       item.linkUrl?.includes("tab=documents") ||
@@ -166,7 +175,15 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
       (item.title || "").toLowerCase().includes("document") ||
       (typeof item.description === "string" && item.description.toLowerCase().includes("document"));
 
-    // 1. Movement-centric & Document events: open Movement Details popup directly in place with focus
+    const ref =
+      item.bookingReference?.trim() ||
+      `${item.title} ${item.description} ${item.linkUrl || ""}`
+        .match(
+          /\b(MOV-\d{4}-\d{3,6}|BK-[A-Z0-9-]+|REQ-[A-Z0-9-]+|REF-[A-Z0-9-]+|NASH-[A-Z0-9-]+)\b/i,
+        )?.[0]
+        ?.trim();
+
+    // 1. Movement-centric, Cut-off & Document events: open Movement Details popup directly in place with focus
     if (ref) {
       window.dispatchEvent(
         new CustomEvent("nashmia_open_movement_drawer", {
@@ -174,7 +191,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             movementNumber: ref,
             reference: ref,
             bookingId: ref,
-            defaultTab: isDoc ? "documents" : "overview",
+            defaultTab: isCutoff ? "cutoffs" : isDoc ? "documents" : "overview",
             isDocument: isDoc,
           },
         }),
@@ -228,31 +245,31 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
         "text-left font-sans transition-all select-none w-full max-w-full overflow-hidden",
         isBottomSheet
           ? "rounded-none bg-transparent p-0 border-0 shadow-none"
-          : "w-[min(460px,calc(100vw-24px))] max-w-full rounded-[24px] bg-white p-4 sm:p-5 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.18),0_0_1px_1px_rgba(0,0,0,0.06)] border border-slate-100/90",
+          : "w-[min(460px,calc(100vw-24px))] max-w-full rounded-[24px] bg-white dark:bg-[#14171F] p-4 sm:p-5 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.18),0_0_1px_1px_rgba(0,0,0,0.06)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.75)] border border-slate-100/90 dark:border-white/10",
         className,
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2 w-full max-w-full">
+      <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/10 pb-3 gap-2 w-full max-w-full">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-          <div className="relative grid size-8 sm:size-8.5 shrink-0 place-items-center rounded-xl bg-slate-900 text-white shadow-sm">
+          <div className="relative grid size-8 sm:size-8.5 shrink-0 place-items-center rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm">
             <Bell className="size-3.5 sm:size-4" />
             {unreadCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 size-2 sm:size-2.5 rounded-full bg-[#0FA3B1] ring-2 ring-white" />
+              <span className="absolute -top-0.5 -right-0.5 size-2 sm:size-2.5 rounded-full bg-slate-950 dark:bg-emerald-400 ring-2 ring-white dark:ring-[#14171F]" />
             )}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <h2 className="text-[14.5px] sm:text-[15.5px] font-bold tracking-tight text-slate-900 truncate">
+              <h2 className="text-[14.5px] sm:text-[15.5px] font-bold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
                 Notification Center
               </h2>
               {unreadCount > 0 && (
-                <span className="inline-flex shrink-0 items-center rounded-full bg-[#0FA3B1]/10 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#0FA3B1]">
+                <span className="inline-flex shrink-0 items-center rounded-full bg-slate-900/10 dark:bg-white/10 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-slate-900 dark:text-zinc-100">
                   {unreadCount} new
                 </span>
               )}
             </div>
-            <p className="text-[10.5px] sm:text-[11px] font-medium text-slate-400 truncate max-w-[210px] xs:max-w-xs sm:max-w-none">
+            <p className="text-[10.5px] sm:text-[11px] font-medium text-slate-400 dark:text-zinc-500 truncate max-w-[210px] xs:max-w-xs sm:max-w-none">
               Live Booking Requests & Milestones
             </p>
           </div>
@@ -266,9 +283,9 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             }}
             disabled={notifications.length === 0}
             title="Clear all notifications"
-            className="flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px] sm:text-[11.5px] font-semibold text-slate-600 transition-all hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-600 disabled:cursor-not-allowed"
+            className="flex items-center gap-1 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-1 text-[11px] sm:text-[11.5px] font-semibold text-slate-600 dark:text-zinc-300 transition-all hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-300 hover:border-rose-200 dark:hover:border-rose-500/30 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-[#161922] disabled:hover:text-slate-600 dark:disabled:hover:text-zinc-300 disabled:cursor-not-allowed"
           >
-            <Trash2 className="size-3 sm:size-3.5 text-rose-500" />
+            <Trash2 className="size-3 sm:size-3.5 text-rose-500 dark:text-rose-400" />
             <span className="hidden xs:inline">Clear All</span>
             <span className="xs:hidden">Clear</span>
           </button>
@@ -277,7 +294,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             onClick={markAllAsRead}
             disabled={unreadCount === 0}
             title="Mark all as read"
-            className="rounded-lg border border-slate-200/80 bg-white px-2 py-1 text-[11px] sm:text-[11.5px] font-semibold text-slate-600 transition-all hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-600 disabled:cursor-not-allowed"
+            className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-1 text-[11px] sm:text-[11.5px] font-semibold text-slate-600 dark:text-zinc-300 transition-all hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-zinc-100 disabled:opacity-40 disabled:hover:bg-white dark:disabled:hover:bg-[#161922] disabled:hover:text-slate-600 dark:disabled:hover:text-zinc-300 disabled:cursor-not-allowed"
           >
             <span className="hidden xs:inline">Read All</span>
             <span className="xs:hidden">Read</span>
@@ -286,19 +303,19 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
       </div>
 
       {/* Date Period Tabs */}
-      <div className="mt-2.5 sm:mt-3 grid grid-cols-4 gap-1 rounded-xl bg-slate-100/90 p-1 w-full max-w-full">
+      <div className="mt-2.5 sm:mt-3 grid grid-cols-4 gap-1 rounded-xl bg-slate-100/90 dark:bg-white/[0.05] p-1 w-full max-w-full">
         <button
           type="button"
           onClick={() => setActiveDateTab("all")}
           className={cn(
             "rounded-lg py-1 px-1 text-[11px] sm:text-[12px] font-semibold transition-all flex items-center justify-center gap-0.5 sm:gap-1 truncate",
             activeDateTab === "all"
-              ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-              : "text-slate-500 hover:text-slate-800",
+              ? "bg-white dark:bg-[#1E222D] text-slate-900 dark:text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:shadow-none"
+              : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200",
           )}
         >
           <span>All</span>
-          <span className="text-[10px] text-slate-400">({totalCount})</span>
+          <span className="text-[10px] text-slate-400 dark:text-zinc-500">({totalCount})</span>
         </button>
         <button
           type="button"
@@ -306,12 +323,14 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
           className={cn(
             "rounded-lg py-1 px-1 text-[11px] sm:text-[12px] font-semibold transition-all flex items-center justify-center gap-0.5 sm:gap-1 truncate",
             activeDateTab === "today"
-              ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-              : "text-slate-500 hover:text-slate-800",
+              ? "bg-white dark:bg-[#1E222D] text-slate-900 dark:text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:shadow-none"
+              : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200",
           )}
         >
           <span>Today</span>
-          {todayCount > 0 && <span className="text-[10px] text-slate-400">({todayCount})</span>}
+          {todayCount > 0 && (
+            <span className="text-[10px] text-slate-400 dark:text-zinc-500">({todayCount})</span>
+          )}
         </button>
         <button
           type="button"
@@ -319,15 +338,15 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
           className={cn(
             "rounded-lg py-1 px-1 text-[11px] sm:text-[12px] font-semibold transition-all flex items-center justify-center gap-0.5 sm:gap-1 truncate",
             activeDateTab === "thisWeek"
-              ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-              : "text-slate-500 hover:text-slate-800",
+              ? "bg-white dark:bg-[#1E222D] text-slate-900 dark:text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:shadow-none"
+              : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200",
           )}
         >
           <span>
             <span className="hidden sm:inline">This </span>Week
           </span>
           {thisWeekCount > 0 && (
-            <span className="text-[10px] text-slate-400">({thisWeekCount})</span>
+            <span className="text-[10px] text-slate-400 dark:text-zinc-500">({thisWeekCount})</span>
           )}
         </button>
         <button
@@ -336,30 +355,32 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
           className={cn(
             "rounded-lg py-1 px-1 text-[11px] sm:text-[12px] font-semibold transition-all flex items-center justify-center gap-0.5 sm:gap-1 truncate",
             activeDateTab === "earlier"
-              ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
-              : "text-slate-500 hover:text-slate-800",
+              ? "bg-white dark:bg-[#1E222D] text-slate-900 dark:text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.06)] dark:shadow-none"
+              : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200",
           )}
         >
           <span>Earlier</span>
-          {earlierCount > 0 && <span className="text-[10px] text-slate-400">({earlierCount})</span>}
+          {earlierCount > 0 && (
+            <span className="text-[10px] text-slate-400 dark:text-zinc-500">({earlierCount})</span>
+          )}
         </button>
       </div>
 
       {/* Search Input Bar */}
       <div className="mt-2.5 relative w-full max-w-full">
-        <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Filter by ref, forwarder, or keyword..."
-          className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200/90 bg-slate-50/50 text-[12px] text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0FA3B1] truncate"
+          className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200/90 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] text-[12px] text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:bg-white dark:focus:bg-[#1A1E28] focus:outline-none focus:ring-1 focus:ring-slate-900 dark:focus:ring-white/30 truncate"
         />
         {searchQuery && (
           <button
             type="button"
             onClick={() => setSearchQuery("")}
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 hover:text-slate-600 dark:hover:text-zinc-300"
           >
             <X className="size-3.5" />
           </button>
@@ -374,8 +395,8 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
           className={cn(
             "px-2.5 py-1 rounded-lg font-medium transition-all shrink-0",
             filterType === "all"
-              ? "bg-slate-900 text-white shadow-xs"
-              : "bg-slate-100/70 text-slate-600 hover:bg-slate-200/70",
+              ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-xs"
+              : "bg-slate-100/70 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.1]",
           )}
         >
           All
@@ -387,7 +408,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all shrink-0",
             filterType === "replies"
               ? "bg-emerald-600 text-white shadow-xs"
-              : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+              : "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25",
           )}
         >
           <MessageSquareReply className="size-3" />
@@ -399,8 +420,8 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
           className={cn(
             "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all shrink-0",
             filterType === "requests"
-              ? "bg-[#0FA3B1] text-white shadow-xs"
-              : "bg-[#0FA3B1]/10 text-[#0FA3B1] hover:bg-[#0FA3B1]/20",
+              ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950 shadow-xs"
+              : "bg-slate-900/10 dark:bg-white/[0.08] text-slate-900 dark:text-zinc-200 hover:bg-slate-900/15 dark:hover:bg-white/[0.14]",
           )}
         >
           <Send className="size-3" />
@@ -413,7 +434,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all shrink-0",
             filterType === "milestones"
               ? "bg-purple-600 text-white shadow-xs"
-              : "bg-purple-50 text-purple-700 hover:bg-purple-100",
+              : "bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/25",
           )}
         >
           <Sparkles className="size-3" />
@@ -426,7 +447,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all shrink-0",
             filterType === "cutoffs"
               ? "bg-amber-600 text-white shadow-xs"
-              : "bg-amber-50 text-amber-800 hover:bg-amber-100",
+              : "bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25",
           )}
         >
           <Timer className="size-3" />
@@ -437,7 +458,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
       {/* Notifications Scroll Area */}
       <div
         className={cn(
-          "mt-2.5 sm:mt-3 divide-y divide-slate-100 overflow-y-auto pr-0.5 sm:pr-1 w-full max-w-full",
+          "mt-2.5 sm:mt-3 divide-y divide-slate-100 dark:divide-white/5 overflow-y-auto pr-0.5 sm:pr-1 w-full max-w-full",
           isBottomSheet ? "max-h-[50vh] sm:max-h-[55vh]" : "max-h-[340px]",
         )}
       >
@@ -445,9 +466,11 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
           <NotificationsListSkeleton count={4} />
         ) : filteredItems.length === 0 ? (
           <div className="py-10 text-center">
-            <Inbox className="size-8 mx-auto text-slate-300 mb-2" />
-            <p className="text-xs font-semibold text-slate-600">No notifications found</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <Inbox className="size-8 mx-auto text-slate-300 dark:text-zinc-600 mb-2" />
+            <p className="text-xs font-semibold text-slate-600 dark:text-zinc-300">
+              No notifications found
+            </p>
+            <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5">
               {searchQuery
                 ? `No results matching "${searchQuery}".`
                 : filterType !== "all"
@@ -476,23 +499,24 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
                 key={item.id}
                 onClick={() => handleItemClick(item)}
                 className={cn(
-                  "group relative flex cursor-pointer items-start gap-2.5 sm:gap-3 py-2.5 sm:py-3 px-1.5 sm:px-2 rounded-xl transition-all hover:bg-slate-50 active:scale-[0.99] w-full max-w-full min-w-0",
-                  item.unread && "bg-[#0FA3B1]/4 hover:bg-[#0FA3B1]/8",
+                  "group relative flex cursor-pointer items-start gap-2.5 sm:gap-3 py-2.5 sm:py-3 px-1.5 sm:px-2 rounded-xl transition-all hover:bg-slate-50 dark:hover:bg-white/[0.04] active:scale-[0.99] w-full max-w-full min-w-0",
+                  item.unread &&
+                    "bg-slate-900/4 dark:bg-white/[0.05] hover:bg-slate-900/8 dark:hover:bg-white/[0.08]",
                 )}
               >
                 {/* Left Icon */}
                 <div
                   className={cn(
-                    "grid size-8 sm:size-9 shrink-0 place-items-center rounded-xl border bg-white shadow-2xs transition-all",
+                    "grid size-8 sm:size-9 shrink-0 place-items-center rounded-xl border bg-white dark:bg-[#161922] shadow-2xs transition-all",
                     isCutoff
-                      ? "border-amber-200 bg-amber-50/90 text-amber-600"
+                      ? "border-amber-200 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400"
                       : isConfirmed
-                        ? "border-emerald-200 bg-emerald-50/70 text-emerald-600"
+                        ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                         : isReply
-                          ? "border-emerald-200 bg-emerald-50/60 text-emerald-600"
+                          ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                           : isRequest
-                            ? "border-[#0FA3B1]/30 bg-[#0FA3B1]/5 text-[#0FA3B1]"
-                            : "border-slate-200/90 text-slate-600",
+                            ? "border-slate-900/25 dark:border-white/15 bg-slate-900/5 dark:bg-white/[0.06] text-slate-900 dark:text-zinc-100"
+                            : "border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-zinc-300",
                   )}
                 >
                   {renderIcon(item.icon, item.type)}
@@ -503,19 +527,19 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
                       {item.unread && (
-                        <span className="size-1.5 shrink-0 rounded-full bg-[#0FA3B1]" />
+                        <span className="size-1.5 shrink-0 rounded-full bg-slate-950 dark:bg-white" />
                       )}
-                      <span className="truncate text-[12.5px] sm:text-[13px] font-bold text-slate-900">
+                      <span className="truncate text-[12.5px] sm:text-[13px] font-bold text-slate-900 dark:text-zinc-100">
                         {item.title}
                       </span>
                     </div>
-                    <span className="shrink-0 text-[10.5px] sm:text-[11px] font-normal text-slate-400">
+                    <span className="shrink-0 text-[10.5px] sm:text-[11px] font-normal text-slate-400 dark:text-zinc-500">
                       {item.time}
                     </span>
                   </div>
 
                   {/* Description / Snippet */}
-                  <p className="mt-0.5 text-[11.5px] sm:text-[12px] leading-relaxed text-slate-600 line-clamp-2 break-words">
+                  <p className="mt-0.5 text-[11.5px] sm:text-[12px] leading-relaxed text-slate-600 dark:text-zinc-400 line-clamp-2 break-words">
                     {item.description}
                   </p>
 
@@ -526,43 +550,43 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
                         className={cn(
                           "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] sm:text-[10.5px] font-bold tracking-tight shadow-2xs truncate max-w-[130px]",
                           isConfirmed
-                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200/80"
-                            : "bg-slate-100 text-slate-700 border border-slate-200/60",
+                            ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30"
+                            : "bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/60 dark:border-white/10",
                         )}
                       >
                         {displayRef}
                       </span>
                     )}
                     {isConfirmed && (
-                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-emerald-700 bg-emerald-50/80 px-1.5 py-0.5 rounded-md border border-emerald-200/60">
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded-md border border-emerald-200/60 dark:border-emerald-500/30">
                         <CheckCircle2 className="size-2.5 sm:size-3" />
                         Confirmed
                       </span>
                     )}
                     {isReply && !isConfirmed && (
-                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded-md">
                         <MessageSquareReply className="size-2.5 sm:size-3" />
                         Reply
                       </span>
                     )}
                     {isRequest && (
-                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-[#0FA3B1] bg-[#0FA3B1]/10 px-1.5 py-0.5 rounded-md">
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-slate-900 dark:text-zinc-200 bg-slate-900/10 dark:bg-white/10 px-1.5 py-0.5 rounded-md">
                         <Send className="size-2.5 sm:size-3" />
                         Request Sent
                       </span>
                     )}
                     {isCutoff && (
-                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200/80">
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 px-1.5 py-0.5 rounded-md border border-amber-200/80 dark:border-amber-500/30">
                         <Timer className="size-2.5 sm:size-3" />
                         Deadline
                       </span>
                     )}
                     {isCutoff && item.cutoffDetails?.cutoffType && (
-                      <span className="inline-flex items-center text-[10px] sm:text-[10.5px] font-medium text-amber-700 bg-amber-100/70 px-1.5 py-0.5 rounded-md truncate max-w-[110px]">
+                      <span className="inline-flex items-center text-[10px] sm:text-[10.5px] font-medium text-amber-700 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-500/20 px-1.5 py-0.5 rounded-md truncate max-w-[110px]">
                         {item.cutoffDetails.cutoffType}
                       </span>
                     )}
-                    <span className="text-[10px] sm:text-[10.5px] text-slate-400 group-hover:text-slate-700 inline-flex items-center gap-0.5 ml-auto opacity-0 sm:group-hover:opacity-100 transition-opacity font-medium">
+                    <span className="text-[10px] sm:text-[10.5px] text-slate-400 dark:text-zinc-500 group-hover:text-slate-700 dark:group-hover:text-zinc-200 inline-flex items-center gap-0.5 ml-auto opacity-0 sm:group-hover:opacity-100 transition-opacity font-medium">
                       Open <ExternalLink className="size-2.5" />
                     </span>
                   </div>
@@ -575,7 +599,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
                     e.stopPropagation();
                     deleteNotification(item.id);
                   }}
-                  className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 hover:text-rose-500 p-1 rounded transition-all shrink-0"
+                  className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 dark:text-zinc-500 hover:text-rose-500 dark:hover:text-rose-400 p-1 rounded transition-all shrink-0"
                   title="Dismiss notification"
                 >
                   <Trash2 className="size-3.5" />
@@ -587,11 +611,11 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] sm:text-[11.5px] w-full max-w-full">
+      <div className="mt-3 flex items-center justify-between border-t border-slate-100 dark:border-white/10 pt-2.5 text-[11px] sm:text-[11.5px] w-full max-w-full">
         <button
           type="button"
           onClick={clearAll}
-          className="text-slate-400 hover:text-rose-600 transition-colors"
+          className="text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
         >
           Clear all
         </button>
@@ -601,7 +625,7 @@ export const AINotificationCenter: React.FC<AINotificationCenterProps> = ({
             onClose?.();
             navigate({ to: "/emails" });
           }}
-          className="inline-flex items-center gap-1 font-semibold text-[#0FA3B1] hover:text-[#0c828e] transition-colors"
+          className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-zinc-100 hover:text-slate-950 dark:hover:text-white transition-colors"
         >
           <Mail className="size-3.5" />
           <span>Open Email Center</span>

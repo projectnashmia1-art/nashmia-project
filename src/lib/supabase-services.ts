@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from "./supabase";
+import { supabase, isSupabaseConfigured, getServerSupabaseClient } from "./supabase";
 import { getGmailAccessToken, sendEmailDirectlyViaGmail } from "./gmail-service";
 import {
   generateMovementNumber,
@@ -20,6 +20,7 @@ import {
   type MovementCutOffDeadline,
   getCutOffsForMovement,
   getAllUpcomingCutOffs,
+  parseCutOffToDate,
 } from "./movement-cutoff-service";
 
 export function safeUuid(id?: string | null): string | null {
@@ -150,15 +151,16 @@ export async function safeInsertNotification(
   // Support both safeInsertNotification(payload) and safeInsertNotification(supabase, payload)
   const payload = (
     arg2 && typeof arg2 === "object" && "title" in arg2 ? arg2 : arg1
-  ) as SafeNotificationPayload;
+  ) as SafeNotificationPayload & { movementNumber?: string };
 
   if (!payload || !payload.title) return;
 
+  const client = typeof window === "undefined" ? getServerSupabaseClient() : supabase;
   let targetUserId = safeUuid(payload.userId || payload.user_id);
 
   if (!targetUserId) {
     try {
-      const { data: authData } = await supabase.auth.getUser();
+      const { data: authData } = await client.auth.getUser();
       if (authData?.user?.id) {
         targetUserId = safeUuid(authData.user.id);
       }
@@ -167,11 +169,37 @@ export async function safeInsertNotification(
     }
   }
 
+  // If still not found, check associated booking record
+  const cleanBookingId = safeUuid(payload.booking_id || payload.related_booking_id);
+  const movRef = (
+    payload.movementNumber ||
+    (payload as { bookingReference?: string }).bookingReference ||
+    ""
+  ).trim();
+
+  if (!targetUserId && (cleanBookingId || movRef)) {
+    try {
+      let q = client.from("bookings").select("user_id");
+      if (cleanBookingId) {
+        q = q.eq("id", cleanBookingId);
+      } else if (movRef) {
+        q = q.or(`movement_number.eq.${movRef},booking_reference.eq.${movRef}`);
+      }
+      const { data: foundBooking } = await q.limit(1).maybeSingle();
+      if (foundBooking?.user_id) {
+        targetUserId = safeUuid(foundBooking.user_id);
+      }
+    } catch {
+      // Booking query unavailable
+    }
+  }
+
+  // Fallback to first active profile
   if (!targetUserId) {
     try {
-      const { data: profile } = await supabase.from("profiles").select("id").limit(1).maybeSingle();
-      if (profile?.id) {
-        targetUserId = safeUuid(profile.id);
+      const { data: profiles } = await client.from("profiles").select("id").limit(1);
+      if (profiles && profiles.length > 0 && profiles[0].id) {
+        targetUserId = safeUuid(profiles[0].id);
       }
     } catch {
       // Profile query unavailable
@@ -182,7 +210,13 @@ export async function safeInsertNotification(
     return;
   }
 
-  const cleanBookingId = safeUuid(payload.booking_id || payload.related_booking_id);
+  // Resolve canonical link
+  let link = payload.link;
+  if (!link && movRef) {
+    link = `/movements?ref=${encodeURIComponent(movRef)}&openDrawer=true${
+      payload.type?.toLowerCase().includes("cutoff") ? "&tab=cutoffs" : ""
+    }`;
+  }
 
   // PostgreSQL check constraint: ('info', 'success', 'warning', 'error', 'cutoff_warning', 'booking_status', 'email_received', 'system')
   const rawType = (payload.type || "system").toLowerCase();
@@ -215,7 +249,7 @@ export async function safeInsertNotification(
   }
 
   try {
-    const { data: inserted } = await supabase
+    const { data: inserted } = await client
       .from("notifications")
       .insert({
         user_id: targetUserId,
@@ -224,7 +258,7 @@ export async function safeInsertNotification(
         message: payload.message,
         booking_id: cleanBookingId || undefined,
         related_booking_id: cleanBookingId || undefined,
-        link: payload.link || "/requests",
+        link: link || "/requests",
         is_read: payload.is_read ?? false,
       })
       .select("id")
@@ -238,7 +272,8 @@ export async function safeInsertNotification(
             title: payload.title,
             message: payload.message,
             type: dbType,
-            link: payload.link || "/requests",
+            link: link || "/requests",
+            bookingReference: movRef || undefined,
             is_read: payload.is_read ?? false,
             created_at: new Date().toISOString(),
           },
@@ -414,7 +449,7 @@ export function mapForwarderRowToAccount(
 
 export async function fetchBuyersFromSupabase(
   userId?: string | null,
-  options?: { limit?: number; offset?: number },
+  options?: { limit?: number; offset?: number; organizationId?: string | null },
 ): Promise<BuyerAccountFull[]> {
   if (!isSupabaseConfigured) return [];
 
@@ -474,7 +509,7 @@ export async function fetchBuyersFromSupabase(
     const { data, error } = await query;
     if (error) {
       console.warn("[Supabase fetchBuyers] Error:", error.message);
-      return [];
+      throw error;
     }
 
     if (!data) return [];
@@ -530,9 +565,23 @@ export async function fetchBuyersFromSupabase(
         recentMovement,
       );
     });
+
+    // Populate fast in-memory and synchronous known party cache
+    for (const buyer of mappedBuyers) {
+      if (buyer.id) inMemoryBuyersMap.set(buyer.id, buyer);
+    }
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(KNOWN_BUYERS_KEY, JSON.stringify(mappedBuyers));
+      } catch {
+        // non-blocking
+      }
+    }
+
+    return mappedBuyers;
   } catch (err) {
     console.warn("[Supabase fetchBuyers] Network or connectivity notice:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -626,21 +675,158 @@ export async function deleteBuyerFromSupabase(id: string): Promise<void> {
 }
 
 // ============================================================================
-// SUPPLIERS LOCAL STORAGE PERSISTENCE HELPERS
+// BUYERS & SUPPLIERS LOCAL STORAGE PERSISTENCE HELPERS
 // ============================================================================
 
-const LOCAL_SUPPLIERS_KEY = "nashmia_custom_suppliers_v1";
+const LOCAL_BUYERS_KEY = "nashmia_custom_buyers_v1";
+export const KNOWN_BUYERS_KEY = "nashmia_known_buyers_v1";
 
-function getLocalSuppliers(): SupplierAccountFull[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(LOCAL_SUPPLIERS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+const LOCAL_SUPPLIERS_KEY = "nashmia_custom_suppliers_v1";
+export const KNOWN_SUPPLIERS_KEY = "nashmia_known_suppliers_v1";
+
+export const inMemoryBuyersMap = new Map<string, BuyerAccountFull>();
+export const inMemorySuppliersMap = new Map<string, SupplierAccountFull>();
+
+let cachedLocalBuyers: BuyerAccountFull[] | null = null;
+let cachedLocalSuppliers: SupplierAccountFull[] | null = null;
+let cachedLocalBookings: FullBookingRecord[] | null = null;
+let cachedConfirmedSet: Set<string> | null = null;
+let cachedConfirmedSetTs = 0;
+let cachedAwardedMap: Map<
+  string,
+  { awardedForwarderName?: string; rate?: number; currency?: string; awardedAt?: string }
+> | null = null;
+let cachedAwardedMapTs = 0;
+
+export function invalidateLocalEntityCaches(): void {
+  cachedLocalBuyers = null;
+  cachedLocalSuppliers = null;
+  cachedLocalBookings = null;
+  cachedConfirmedSet = null;
+  cachedAwardedMap = null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", () => {
+    invalidateLocalEntityCaches();
+  });
+  window.addEventListener("nashmia_booking_awarded", () => {
+    cachedAwardedMap = null;
+    cachedConfirmedSet = null;
+  });
+  window.addEventListener("nashmia_emails_updated", () => {
+    cachedConfirmedSet = null;
+  });
+}
+
+export function registerKnownParty(
+  type: "buyer" | "supplier",
+  party: {
+    id: string;
+    name?: string;
+    company_name?: string;
+    company?: string;
+    [key: string]: unknown;
+  },
+): void {
+  if (!party || !party.id) return;
+  if (type === "buyer") {
+    inMemoryBuyersMap.set(party.id, party as unknown as BuyerAccountFull);
+    cachedLocalBuyers = null;
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(KNOWN_BUYERS_KEY);
+        const list: BuyerAccountFull[] = raw ? JSON.parse(raw) : [];
+        const filtered = list.filter((b) => b.id !== party.id);
+        filtered.unshift(party as unknown as BuyerAccountFull);
+        localStorage.setItem(KNOWN_BUYERS_KEY, JSON.stringify(filtered.slice(0, 300)));
+      } catch {
+        // non-blocking
+      }
+    }
+  } else if (type === "supplier") {
+    inMemorySuppliersMap.set(party.id, party as unknown as SupplierAccountFull);
+    cachedLocalSuppliers = null;
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(KNOWN_SUPPLIERS_KEY);
+        const list: SupplierAccountFull[] = raw ? JSON.parse(raw) : [];
+        const filtered = list.filter((s) => s.id !== party.id);
+        filtered.unshift(party as unknown as SupplierAccountFull);
+        localStorage.setItem(KNOWN_SUPPLIERS_KEY, JSON.stringify(filtered.slice(0, 300)));
+      } catch {
+        // non-blocking
+      }
+    }
   }
+}
+
+export function getLocalBuyers(): BuyerAccountFull[] {
+  if (cachedLocalBuyers) return cachedLocalBuyers;
+  const map = new Map<string, BuyerAccountFull>();
+  for (const b of inMemoryBuyersMap.values()) {
+    if (b && b.id) map.set(b.id, b);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const knownRaw = localStorage.getItem(KNOWN_BUYERS_KEY);
+      if (knownRaw) {
+        const parsedKnown: BuyerAccountFull[] = JSON.parse(knownRaw);
+        if (Array.isArray(parsedKnown)) {
+          for (const b of parsedKnown) {
+            if (b && b.id && !map.has(b.id)) map.set(b.id, b);
+          }
+        }
+      }
+      const customRaw = localStorage.getItem(LOCAL_BUYERS_KEY);
+      if (customRaw) {
+        const parsedCustom: BuyerAccountFull[] = JSON.parse(customRaw);
+        if (Array.isArray(parsedCustom)) {
+          for (const b of parsedCustom) {
+            if (b && b.id) map.set(b.id, b);
+          }
+        }
+      }
+    } catch {
+      // return whatever is in map
+    }
+  }
+  cachedLocalBuyers = Array.from(map.values());
+  return cachedLocalBuyers;
+}
+
+export function getLocalSuppliers(): SupplierAccountFull[] {
+  if (cachedLocalSuppliers) return cachedLocalSuppliers;
+  const map = new Map<string, SupplierAccountFull>();
+  for (const s of inMemorySuppliersMap.values()) {
+    if (s && s.id) map.set(s.id, s);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const knownRaw = localStorage.getItem(KNOWN_SUPPLIERS_KEY);
+      if (knownRaw) {
+        const parsedKnown: SupplierAccountFull[] = JSON.parse(knownRaw);
+        if (Array.isArray(parsedKnown)) {
+          for (const s of parsedKnown) {
+            if (s && s.id && !map.has(s.id)) map.set(s.id, s);
+          }
+        }
+      }
+      const customRaw = localStorage.getItem(LOCAL_SUPPLIERS_KEY);
+      if (customRaw) {
+        const parsedCustom: SupplierAccountFull[] = JSON.parse(customRaw);
+        if (Array.isArray(parsedCustom)) {
+          for (const s of parsedCustom) {
+            if (s && s.id) map.set(s.id, s);
+          }
+        }
+      }
+    } catch {
+      // return whatever is in map
+    }
+  }
+  cachedLocalSuppliers = Array.from(map.values());
+  return cachedLocalSuppliers;
 }
 
 function matchesSupplier(s: SupplierAccountFull, id: string, name: string): boolean {
@@ -655,6 +841,7 @@ function saveLocalSupplier(supplier: SupplierAccountFull): void {
       supplier,
       ...list.filter((s) => !matchesSupplier(s, supplier.id, supplier.name)),
     ];
+    cachedLocalSuppliers = updated;
     localStorage.setItem(LOCAL_SUPPLIERS_KEY, JSON.stringify(updated));
   } catch (err) {
     console.warn("[Local Suppliers] Failed to save:", err);
@@ -689,7 +876,7 @@ function deleteLocalSupplier(id: string): void {
 
 export async function fetchSuppliersFromSupabase(
   userId?: string | null,
-  options?: { limit?: number; offset?: number },
+  options?: { limit?: number; offset?: number; organizationId?: string | null },
 ): Promise<SupplierAccountFull[]> {
   const localList = getLocalSuppliers();
   if (!isSupabaseConfigured) return localList;
@@ -732,7 +919,7 @@ export async function fetchSuppliersFromSupabase(
     const { data, error } = await query;
     if (error) {
       console.warn("[Supabase fetchSuppliers] Error:", error.message);
-      return localList;
+      throw error;
     }
 
     if (!data) return localList;
@@ -776,10 +963,21 @@ export async function fetchSuppliersFromSupabase(
       return mapSupplierRowToAccount(s, active, recentMovement);
     });
 
+    for (const sup of dbSuppliers) {
+      if (sup.id) inMemorySuppliersMap.set(sup.id, sup);
+    }
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(KNOWN_SUPPLIERS_KEY, JSON.stringify(dbSuppliers));
+      } catch {
+        // non-blocking
+      }
+    }
+
     return dbSuppliers;
   } catch (err) {
     console.warn("[Supabase fetchSuppliers] Network or connectivity notice:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -1047,7 +1245,7 @@ function deleteLocalForwarder(id: string): void {
 
 export async function fetchForwardersFromSupabase(
   userId?: string | null,
-  options?: { limit?: number; offset?: number },
+  options?: { limit?: number; offset?: number; organizationId?: string | null },
 ): Promise<ForwarderAccount[]> {
   const localList = getLocalForwarders();
 
@@ -1098,7 +1296,7 @@ export async function fetchForwardersFromSupabase(
     const { data, error } = await query;
     if (error) {
       console.warn("[Supabase fetchForwarders] Query notice:", error.message);
-      return localList;
+      throw error;
     }
 
     const dbForwarders = (data || []).map((f) => {
@@ -1129,7 +1327,7 @@ export async function fetchForwardersFromSupabase(
     return dbForwarders;
   } catch (err) {
     console.warn("[Supabase fetchForwarders] Network notice:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -1286,11 +1484,15 @@ export async function deleteForwarderFromSupabase(id: string): Promise<void> {
 
 export async function fetchShippingLinesFromSupabase(
   userId?: string | null,
-  options?: { limit?: number; offset?: number },
+  options?: { limit?: number; offset?: number; organizationId?: string | null },
 ): Promise<ShippingLineRow[]> {
   if (!isSupabaseConfigured) return [];
 
   let query = supabase.from("shipping_lines").select("*").order("name", { ascending: true });
+
+  if (options?.organizationId) {
+    query = query.eq("organization_id", options.organizationId);
+  }
 
   const validUserUuid = safeUuid(userId);
   if (validUserUuid) {
@@ -1308,7 +1510,7 @@ export async function fetchShippingLinesFromSupabase(
   const { data, error } = await query;
   if (error) {
     console.error("[Supabase fetchShippingLines] Error:", error);
-    return [];
+    throw error;
   }
   return data || [];
 }
@@ -1374,7 +1576,7 @@ export async function deleteShippingLineFromSupabase(id: string): Promise<boolea
 
 export async function fetchRateCardsFromSupabase(
   userId?: string | null,
-  options?: { limit?: number; offset?: number },
+  options?: { limit?: number; offset?: number; organizationId?: string | null },
 ): Promise<FullRateCardRecord[]> {
   if (!isSupabaseConfigured) return [];
 
@@ -1431,7 +1633,7 @@ export async function fetchRateCardsFromSupabase(
     const { data, error } = await query;
     if (error) {
       console.error("[Supabase fetchRateCards] Error:", error);
-      return [];
+      throw error;
     }
 
     return (data || []).map((row) =>
@@ -1439,7 +1641,7 @@ export async function fetchRateCardsFromSupabase(
     );
   } catch (err) {
     console.warn("[Supabase fetchRateCards] Exception:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -1691,9 +1893,14 @@ export const LOCAL_CONFIRMED_IDENTIFIERS_KEY = "nashmia_confirmed_identifiers_v1
  * Returns a normalized set of all uppercase identifiers (IDs, movement numbers, booking refs)
  * that have been confirmed across emails, forwarder awards, or approval clicks.
  */
-export function getConfirmedIdentifiersSet(): Set<string> {
+export function getConfirmedIdentifiersSet(forceRefresh = false): Set<string> {
+  if (typeof window === "undefined") return new Set<string>();
+  const now = Date.now();
+  if (!forceRefresh && cachedConfirmedSet && now - cachedConfirmedSetTs < 2000) {
+    return cachedConfirmedSet;
+  }
+
   const set = new Set<string>();
-  if (typeof window === "undefined") return set;
 
   // 1. Direct confirmed identifiers key
   try {
@@ -1764,35 +1971,30 @@ export function getConfirmedIdentifiersSet(): Set<string> {
     // Ignore storage read error
   }
 
-  // 4. Check local bookings list
+  // 4. Check cached/local bookings list (avoids duplicate JSON.parse if already loaded)
   try {
-    const rawBookings = localStorage.getItem(LOCAL_BOOKINGS_KEY);
-    const rawLegacy = localStorage.getItem(LEGACY_LOCAL_BOOKINGS_KEY);
-    const combinedBookings = [
-      ...(rawBookings ? JSON.parse(rawBookings) : []),
-      ...(rawLegacy ? JSON.parse(rawLegacy) : []),
-    ];
-    if (Array.isArray(combinedBookings)) {
-      for (const b of combinedBookings) {
-        const conf = (b.confirmation_status || "").trim().toUpperCase();
-        const st = (b.status || "").trim().toLowerCase();
-        if (
-          conf === "CONFIRMED" ||
-          st.includes("confirm") ||
-          st.includes("approved") ||
-          Boolean(b.confirmed_at)
-        ) {
-          if (b.id) set.add(String(b.id).trim().toUpperCase());
-          if (b.movement_number) set.add(String(b.movement_number).trim().toUpperCase());
-          if (b.booking_reference) set.add(String(b.booking_reference).trim().toUpperCase());
-          if (b.reference) set.add(String(b.reference).trim().toUpperCase());
-        }
+    const combinedBookings = getLocalBookings();
+    for (const b of combinedBookings) {
+      const conf = (b.confirmation_status || "").trim().toUpperCase();
+      const st = (b.status || "").trim().toLowerCase();
+      if (
+        conf === "CONFIRMED" ||
+        st.includes("confirm") ||
+        st.includes("approved") ||
+        Boolean(b.confirmed_at)
+      ) {
+        if (b.id) set.add(String(b.id).trim().toUpperCase());
+        if (b.movement_number) set.add(String(b.movement_number).trim().toUpperCase());
+        if (b.booking_reference) set.add(String(b.booking_reference).trim().toUpperCase());
+        if (b.reference) set.add(String(b.reference).trim().toUpperCase());
       }
     }
   } catch (_e) {
     // Ignore storage read error
   }
 
+  cachedConfirmedSet = set;
+  cachedConfirmedSetTs = now;
   return set;
 }
 
@@ -1802,13 +2004,15 @@ export function getConfirmedIdentifiersSet(): Set<string> {
 export function markIdentifierConfirmed(identifier: string, extraIdentifiers?: string[]): void {
   if (typeof window === "undefined" || !identifier) return;
   try {
-    const set = getConfirmedIdentifiersSet();
+    const set = getConfirmedIdentifiersSet(true);
     const toAdd = [identifier, ...(extraIdentifiers || [])];
     for (const id of toAdd) {
       if (id && id.trim()) {
         set.add(id.trim().toUpperCase());
       }
     }
+    cachedConfirmedSet = set;
+    cachedConfirmedSetTs = Date.now();
     localStorage.setItem(LOCAL_CONFIRMED_IDENTIFIERS_KEY, JSON.stringify(Array.from(set)));
     window.dispatchEvent(
       new CustomEvent("nashmia_booking_confirmed", {
@@ -1834,6 +2038,7 @@ export function markIdentifierConfirmed(identifier: string, extraIdentifiers?: s
 export function isBookingConfirmed(
   b: Partial<FullBookingRecord> | null | undefined,
   extraLookup?: string | null,
+  prebuiltConfirmedSet?: Set<string>,
 ): boolean {
   if (!b && !extraLookup) return false;
   const rawStatus = (b?.status || "").trim().toUpperCase();
@@ -1855,7 +2060,7 @@ export function isBookingConfirmed(
     return true;
   }
 
-  const confirmedSet = getConfirmedIdentifiersSet();
+  const confirmedSet = prebuiltConfirmedSet || getConfirmedIdentifiersSet();
   const id = (b?.id || "").trim().toUpperCase();
   const mov = (b?.movement_number || "").trim().toUpperCase();
   const bRef = (b?.booking_reference || "").trim().toUpperCase();
@@ -1873,6 +2078,7 @@ export function isBookingConfirmed(
 
 export function getLocalBookings(): FullBookingRecord[] {
   if (typeof window === "undefined") return [];
+  if (cachedLocalBookings) return cachedLocalBookings;
   try {
     const raw = localStorage.getItem(LOCAL_BOOKINGS_KEY);
     const rawLegacy = localStorage.getItem(LEGACY_LOCAL_BOOKINGS_KEY);
@@ -1891,7 +2097,8 @@ export function getLocalBookings(): FullBookingRecord[] {
         }
       }
     }
-    return Array.from(map.values());
+    cachedLocalBookings = Array.from(map.values());
+    return cachedLocalBookings;
   } catch {
     return [];
   }
@@ -1907,6 +2114,8 @@ export function saveLocalBooking(booking: FullBookingRecord): void {
         (b) => b.id !== booking.id && b.booking_reference !== booking.booking_reference,
       ),
     ];
+    cachedLocalBookings = updated;
+    cachedConfirmedSet = null;
     const serialized = JSON.stringify(updated);
     localStorage.setItem(LOCAL_BOOKINGS_KEY, serialized);
     localStorage.setItem(LEGACY_LOCAL_BOOKINGS_KEY, serialized);
@@ -1939,25 +2148,50 @@ export function saveLocalBooking(booking: FullBookingRecord): void {
   }
 }
 
-export function saveLocalBookings(bookings: FullBookingRecord[]): void {
-  if (typeof window === "undefined" || !bookings || bookings.length === 0) return;
+let pendingBulkSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function saveLocalBookings(bookings: FullBookingRecord[], replaceAll = false): void {
+  if (typeof window === "undefined" || !Array.isArray(bookings)) return;
   try {
-    const list = getLocalBookings();
-    const map = new Map<string, FullBookingRecord>();
-    for (const item of list) {
-      if (item.id) map.set(item.id, item);
-      if (item.booking_reference) map.set(item.booking_reference, item);
-      if (item.movement_number) map.set(item.movement_number, item);
+    let combined: FullBookingRecord[];
+    if (replaceAll) {
+      combined = bookings;
+    } else {
+      if (bookings.length === 0) return;
+      const list = getLocalBookings();
+      const map = new Map<string, FullBookingRecord>();
+      for (const item of list) {
+        if (item.id) map.set(item.id, item);
+        if (item.booking_reference) map.set(item.booking_reference, item);
+        if (item.movement_number) map.set(item.movement_number, item);
+      }
+      for (const b of bookings) {
+        const existing =
+          map.get(b.id) || (b.booking_reference ? map.get(b.booking_reference) : undefined);
+        map.set(b.id, { ...(existing || {}), ...b });
+      }
+      combined = Array.from(new Set(map.values()));
     }
-    for (const b of bookings) {
-      const existing =
-        map.get(b.id) || (b.booking_reference ? map.get(b.booking_reference) : undefined);
-      map.set(b.id, { ...(existing || {}), ...b });
+
+    // Update in-memory cache immediately so reads stay O(1) and consistent
+    cachedLocalBookings = combined;
+    cachedConfirmedSet = null;
+
+    // Defer synchronous JSON.stringify + localStorage.setItem off the active render frame
+    if (pendingBulkSaveTimer) {
+      clearTimeout(pendingBulkSaveTimer);
     }
-    const combined = Array.from(new Set(map.values()));
-    const serialized = JSON.stringify(combined);
-    localStorage.setItem(LOCAL_BOOKINGS_KEY, serialized);
-    localStorage.setItem(LEGACY_LOCAL_BOOKINGS_KEY, serialized);
+    const snapshot = combined;
+    pendingBulkSaveTimer = setTimeout(() => {
+      pendingBulkSaveTimer = null;
+      try {
+        const serialized = JSON.stringify(snapshot);
+        localStorage.setItem(LOCAL_BOOKINGS_KEY, serialized);
+        localStorage.setItem(LEGACY_LOCAL_BOOKINGS_KEY, serialized);
+      } catch (err) {
+        console.warn("[Local Bookings] Deferred bulk save notice:", err);
+      }
+    }, 50);
   } catch (err) {
     console.warn("[Local Bookings] Failed to bulk save:", err);
   }
@@ -2015,6 +2249,8 @@ export function updateLocalBooking(id: string, patch: Partial<FullBookingRecord>
       updated.unshift(newRec);
     }
 
+    cachedLocalBookings = updated;
+    cachedConfirmedSet = null;
     const serialized = JSON.stringify(updated);
     localStorage.setItem(LOCAL_BOOKINGS_KEY, serialized);
     localStorage.setItem(LEGACY_LOCAL_BOOKINGS_KEY, serialized);
@@ -2076,6 +2312,8 @@ export function deleteLocalBooking(id: string): void {
   try {
     const list = getLocalBookings();
     const updated = list.filter((b) => b.id !== id);
+    cachedLocalBookings = updated;
+    cachedConfirmedSet = null;
     localStorage.setItem(LOCAL_BOOKINGS_KEY, JSON.stringify(updated));
   } catch (err) {
     console.warn("[Local Bookings] Failed to delete:", err);
@@ -2091,11 +2329,15 @@ function getStoredAwardedMovementsMap(): Map<
   string,
   { awardedForwarderName?: string; rate?: number; currency?: string; awardedAt?: string }
 > {
+  if (typeof window === "undefined") return new Map();
+  const now = Date.now();
+  if (cachedAwardedMap && now - cachedAwardedMapTs < 2000) {
+    return cachedAwardedMap;
+  }
   const map = new Map<
     string,
     { awardedForwarderName?: string; rate?: number; currency?: string; awardedAt?: string }
   >();
-  if (typeof window === "undefined") return map;
   try {
     const raw = localStorage.getItem("nashmia_awarded_movements_v1");
     if (raw) {
@@ -2119,15 +2361,43 @@ function getStoredAwardedMovementsMap(): Map<
   } catch {
     // ignore local parse notice
   }
+  cachedAwardedMap = map;
+  cachedAwardedMapTs = now;
   return map;
 }
 
-/**
- * Reconciles raw booking records from database/local-storage with awarded forwarder contracts,
- * manual approvals, and confirmed lifecycle milestones.
- */
-export function reconcileBookingWithConfirmations(b: FullBookingRecord): FullBookingRecord {
-  const awardedMap = getStoredAwardedMovementsMap();
+interface ReconcileBatchContext {
+  awardedMap: Map<
+    string,
+    { awardedForwarderName?: string; rate?: number; currency?: string; awardedAt?: string }
+  >;
+  confirmedSet: Set<string>;
+  buyersById: Map<string, BuyerAccountFull>;
+  suppliersById: Map<string, SupplierAccountFull>;
+}
+
+function createReconcileBatchContext(): ReconcileBatchContext {
+  const buyersById = new Map<string, BuyerAccountFull>();
+  for (const byr of getLocalBuyers()) {
+    if (byr?.id) buyersById.set(byr.id, byr);
+  }
+  const suppliersById = new Map<string, SupplierAccountFull>();
+  for (const sup of getLocalSuppliers()) {
+    if (sup?.id) suppliersById.set(sup.id, sup);
+  }
+  return {
+    awardedMap: getStoredAwardedMovementsMap(),
+    confirmedSet: getConfirmedIdentifiersSet(),
+    buyersById,
+    suppliersById,
+  };
+}
+
+function reconcileBookingWithContext(
+  b: FullBookingRecord,
+  ctx?: ReconcileBatchContext,
+): FullBookingRecord {
+  const awardedMap = ctx ? ctx.awardedMap : getStoredAwardedMovementsMap();
   const movNum = (b.movement_number || "").trim().toUpperCase();
   const bRef = (b.booking_reference || "").trim().toUpperCase();
   const ref = ((b as { reference?: string }).reference || "").trim().toUpperCase();
@@ -2144,7 +2414,7 @@ export function reconcileBookingWithConfirmations(b: FullBookingRecord): FullBoo
   const isConfirmedUpper = (b.confirmation_status || "").trim().toUpperCase();
 
   const isExplicitlyConfirmed =
-    isBookingConfirmed(b) ||
+    isBookingConfirmed(b, undefined, ctx?.confirmedSet) ||
     isConfirmedUpper === "CONFIRMED" ||
     Boolean(b.confirmed_at) ||
     rawStatusUpper.includes("CONFIRM") ||
@@ -2176,7 +2446,9 @@ export function reconcileBookingWithConfirmations(b: FullBookingRecord): FullBoo
   // Fallback to local entities cache by ID if relation was not joined
   if (!buyerName && b.buyer_id) {
     try {
-      const localBuyer = getLocalBuyers().find((byr) => byr.id === b.buyer_id);
+      const localBuyer = ctx
+        ? ctx.buyersById.get(b.buyer_id)
+        : getLocalBuyers().find((byr) => byr.id === b.buyer_id);
       if (localBuyer) buyerName = localBuyer.name || localBuyer.company || "";
     } catch {
       // Ignore fallback lookup error
@@ -2184,7 +2456,9 @@ export function reconcileBookingWithConfirmations(b: FullBookingRecord): FullBoo
   }
   if (!supplierName && b.supplier_id) {
     try {
-      const localSupplier = getLocalSuppliers().find((sup) => sup.id === b.supplier_id);
+      const localSupplier = ctx
+        ? ctx.suppliersById.get(b.supplier_id)
+        : getLocalSuppliers().find((sup) => sup.id === b.supplier_id);
       if (localSupplier) supplierName = localSupplier.name || localSupplier.companyName || "";
     } catch {
       // Ignore fallback lookup error
@@ -2264,6 +2538,20 @@ export function reconcileBookingWithConfirmations(b: FullBookingRecord): FullBoo
   };
 }
 
+/**
+ * Reconciles raw booking records from database/local-storage with awarded forwarder contracts,
+ * manual approvals, and confirmed lifecycle milestones.
+ */
+export function reconcileBookingWithConfirmations(b: FullBookingRecord): FullBookingRecord {
+  return reconcileBookingWithContext(b);
+}
+
+export function reconcileBookingsBatch(records: FullBookingRecord[]): FullBookingRecord[] {
+  if (!records || records.length === 0) return [];
+  const ctx = createReconcileBatchContext();
+  return records.map((b) => reconcileBookingWithContext(b, ctx));
+}
+
 export const OPTIMIZED_BOOKINGS_SELECT = `
   id,
   user_id,
@@ -2325,18 +2613,21 @@ let clientBookingsCache: {
 
 const CLIENT_CACHE_TTL_MS = 15000; // 15 seconds SWR freshness window
 
+let bookingsCacheVersion = 0;
+
 /**
  * Instantly invalidates client-side bookings cache and dispatches refresh event
  */
 const inFlightBookingsRequests = new Map<string, Promise<FullBookingRecord[]>>();
 
 export function invalidateBookingsCache(): void {
+  bookingsCacheVersion += 1;
   clientBookingsCache = null;
   inFlightBookingsRequests.clear();
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent("nashmia_bookings_updated", {
-        detail: { cacheInvalidated: true, timestamp: Date.now() },
+        detail: { cacheInvalidated: true, timestamp: Date.now(), version: bookingsCacheVersion },
       }),
     );
   }
@@ -2349,6 +2640,7 @@ export function fetchBookingsFromSupabase(
   const orgKey = options?.organizationId || "global";
   const cacheKey = `${orgKey}_${options?.limit || 500}_${options?.offset || 0}`;
   const now = Date.now();
+  const requestVersion = bookingsCacheVersion;
 
   // If fresh in client SWR cache, return immediately for instant page render
   if (
@@ -2376,12 +2668,17 @@ export function fetchBookingsFromSupabase(
         if (res.ok) {
           const json = await res.json();
           // Return genuine database records from API (including fast server-side SWR cache)
-          if (json.success && Array.isArray(json.bookings) && json.bookings.length > 0) {
-            const dbBookings = (json.bookings as FullBookingRecord[]).map(
-              reconcileBookingWithConfirmations,
-            );
+          if (json.success && Array.isArray(json.bookings)) {
+            const dbBookings = reconcileBookingsBatch(json.bookings as FullBookingRecord[]);
             const deduped = deduplicateBookings(dbBookings);
-            clientBookingsCache = { data: deduped, timestamp: Date.now(), key: cacheKey };
+            if (requestVersion === bookingsCacheVersion) {
+              clientBookingsCache = { data: deduped, timestamp: Date.now(), key: cacheKey };
+            }
+            try {
+              saveLocalBookings(deduped, !options?.offset);
+            } catch {
+              // non-blocking
+            }
             return deduped;
           }
         }
@@ -2514,19 +2811,32 @@ export function fetchBookingsFromSupabase(
         }
       }
 
-      if (error || !data) {
+      if (error) {
+        throw new Error(error.message || "Failed to fetch bookings from Supabase");
+      }
+
+      if (!data) {
         return [];
       }
 
-      const dbBookings = ((data as unknown as FullBookingRecord[]) || []).map(
-        reconcileBookingWithConfirmations,
-      );
+      const dbBookings = reconcileBookingsBatch((data as unknown as FullBookingRecord[]) || []);
 
       const deduped = deduplicateBookings(dbBookings);
-      clientBookingsCache = { data: deduped, timestamp: Date.now(), key: cacheKey };
+      if (requestVersion === bookingsCacheVersion) {
+        clientBookingsCache = { data: deduped, timestamp: Date.now(), key: cacheKey };
+      }
+      try {
+        saveLocalBookings(deduped, !options?.offset);
+      } catch {
+        // non-blocking
+      }
       return deduped;
     } catch (err) {
       console.warn("[Supabase fetchBookings] Direct query notice:", err);
+      const local = getLocalBookings();
+      if (local.length > 0) {
+        return local;
+      }
       return [];
     }
   })();
@@ -3091,8 +3401,40 @@ export async function createBookingInSupabase(
     };
   }
 
+  // Register parties in known parties cache
+  if (createdBooking.buyer_id) {
+    registerKnownParty("buyer", {
+      id: createdBooking.buyer_id,
+      name: createdBooking.buyer_name || (createdBooking.buyer as { name?: string })?.name || "",
+      company: (createdBooking.buyer as { company_name?: string })?.company_name || "",
+    });
+  }
+  if (createdBooking.supplier_id) {
+    registerKnownParty("supplier", {
+      id: createdBooking.supplier_id,
+      name:
+        createdBooking.supplier_name || (createdBooking.supplier as { name?: string })?.name || "",
+      companyName: (createdBooking.supplier as { company_name?: string })?.company_name || "",
+    });
+  }
+
+  // Invalidate client bookings SWR cache & unshift created booking
+  invalidateClientBookingsCache();
+  if (clientBookingsCache?.data) {
+    clientBookingsCache.data.unshift(createdBooking);
+  }
+
   // Persist locally for instant seamless access across all app views
   saveLocalBooking(createdBooking);
+
+  // Invalidate server cache & sync in background
+  if (typeof window !== "undefined") {
+    fetch("/api/bookings/invalidate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ booking: createdBooking }),
+    }).catch(() => {});
+  }
 
   return createdBooking;
 }
@@ -3823,7 +4165,7 @@ export async function fetchDashboardMetricsFromSupabase(
     if (localList.length > 0) {
       bookings = [...localList, ...bookings];
     }
-    bookings = deduplicateBookings(bookings.map(reconcileBookingWithConfirmations));
+    bookings = deduplicateBookings(reconcileBookingsBatch(bookings));
 
     // Fetch counts for buyers, suppliers, forwarders
     const [buyersRes, suppliersRes, forwardersRes] = await Promise.all([
@@ -3947,13 +4289,48 @@ export async function fetchDashboardMetricsFromSupabase(
       },
     ];
 
-    // Calculate real cut-offs approaching within 48h from actual booking dates
+    // Calculate real cut-offs approaching within 48h from actual booking deadlines and dates
     const now = Date.now();
     const in48Hours = now + 48 * 60 * 60 * 1000;
     const approachingCutoffsCount = bookings.filter((b) => {
-      if (!b.etd) return false;
-      const etdTime = new Date(b.etd).getTime();
-      return !isNaN(etdTime) && etdTime >= now - 86400000 && etdTime <= in48Hours;
+      const cutOffs = (b.cut_off_dates as Record<string, unknown>) || {};
+      const deadlines = Array.isArray(b.cut_off_deadlines)
+        ? (b.cut_off_deadlines as Array<Record<string, unknown>>)
+        : Array.isArray(cutOffs.deadlines)
+          ? (cutOffs.deadlines as Array<Record<string, unknown>>)
+          : [];
+
+      for (const d of deadlines) {
+        const rawDate = d.dateTime || d.cutoffDate || d.date || d.cutoff_date;
+        if (rawDate && typeof rawDate === "string") {
+          const parsed = parseCutOffToDate(rawDate) || new Date(rawDate);
+          const dt = parsed.getTime();
+          if (!isNaN(dt) && dt >= now - 86400000 && dt <= in48Hours) {
+            return true;
+          }
+        }
+      }
+
+      const directDates = [
+        cutOffs.cutoffDate,
+        cutOffs.cargoCutoff,
+        cutOffs.cyCutoff,
+        cutOffs.siCutoff,
+        cutOffs.vgmCutoff,
+        cutOffs.docCutoff,
+        cutOffs.portCutoff,
+        cutOffs.gateCutoff,
+      ];
+      for (const d of directDates) {
+        if (d && typeof d === "string") {
+          const parsed = parseCutOffToDate(d) || new Date(d);
+          const dt = parsed.getTime();
+          if (!isNaN(dt) && dt >= now - 86400000 && dt <= in48Hours) {
+            return true;
+          }
+        }
+      }
+      return false;
     }).length;
 
     const awaitingBookings = stageCounts["Booking Requested"] || 0;
@@ -3972,7 +4349,7 @@ export async function fetchDashboardMetricsFromSupabase(
         icon: "Timer",
         label: "Cut-offs approaching within 48h",
         count: approachingCutoffsCount,
-        to: "/requests",
+        to: "/movements?tab=cutoffs",
       },
       {
         icon: "AlertTriangle",
@@ -4022,42 +4399,15 @@ export async function fetchDashboardMetricsFromSupabase(
       };
     });
 
-    const dynamicCutoffs: Array<{
-      ref: string;
-      type: string;
-      date: string;
-      time: string;
-      in: string;
-    }> = [];
-
-    // Collect cut-offs strictly from each movement's maintained cut-off dates
-    for (const b of bookings) {
-      const movRef =
-        b.movement_number || b.booking_reference || (b as { reference?: string }).reference || b.id;
-      const dates = getCutOffsForMovement(movRef, b);
-      if (dates && dates.deadlines && dates.deadlines.length > 0) {
-        for (const d of dates.deadlines) {
-          dynamicCutoffs.push({
-            ref: movRef,
-            type: d.type,
-            date: d.date || "—",
-            time: d.time || "—",
-            in: d.in || "upcoming",
-          });
-        }
-      }
-    }
-
-    const cutoffs =
-      dynamicCutoffs.length > 0
-        ? dynamicCutoffs.slice(0, 6)
-        : getAllUpcomingCutOffs().map((c) => ({
-            ref: c.ref,
-            type: c.type,
-            date: c.date,
-            time: c.time,
-            in: c.in,
-          }));
+    const cutoffs = getAllUpcomingCutOffs(bookings)
+      .slice(0, 6)
+      .map((c) => ({
+        ref: c.ref,
+        type: c.type,
+        date: c.date,
+        time: c.time,
+        in: c.in,
+      }));
 
     const calculatedKpis = [
       {
@@ -4144,6 +4494,7 @@ export interface BookingEmailPayload {
 
 export interface BookingSubmissionResult {
   success: boolean;
+  booking?: FullBookingRecord;
   bookingId?: string;
   reference: string;
   movementNumber: string;

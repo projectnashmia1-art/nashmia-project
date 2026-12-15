@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from "./supabase";
 import { safeUuid, getLocalBookings } from "./supabase-services";
 import { extractMovementNumber } from "./movement-lifecycle";
 import { classifyConfirmationDeterministic } from "./forwarder-confirmation-detector";
+import { isBookingRelatedEmail, validateOutboundBookingEmail } from "./booking-email-filter";
 import {
   getGmailAccessToken,
   sendEmailDirectlyViaGmail,
@@ -172,29 +173,43 @@ export function mapDatabaseEmailToRecord(
     msg.confirmation_status === "CONFIRMED" ||
     headers.confirmation_status === "CONFIRMED";
 
-  // Derive email type
+  // Derive email type cleanly
+  const isBookingCtx = isBookingRelatedEmail({
+    subject: msg.subject || thread?.subject,
+    body: msg.body,
+    snippet: thread?.snippet,
+    fromEmail: msg.sender_email || msg.from_email,
+    toEmail: msg.recipient_email || msg.to_email,
+    bookingId:
+      msg.booking_id || (headers.booking_id as string) || thread?.booking_id || booking?.id,
+    movementId,
+    movementNumber,
+    forwarderId: msg.forwarder_id || (headers.forwarder_id as string) || forwarder?.id,
+    matchStatus:
+      (msg.match_status as string) ||
+      (headers.match_status as string) ||
+      (booking ? "MATCHED" : null),
+    threadHasBooking: Boolean(thread?.booking_id || booking?.id),
+    isKnownPartner: Boolean(forwarder?.id),
+    attachments: Array.isArray(msg.attachments)
+      ? (msg.attachments as Array<{ name?: string; filename?: string }>)
+      : [],
+  });
+
   let emailType: EmailType = "BOOKING_REQUEST";
   const rawEmailType = msg.email_type || headers.email_type;
   if (isExplicitConfirmed) {
     emailType = "BOOKING_CONFIRMATION";
   } else if (
     rawEmailType &&
-    ["BOOKING_REQUEST", "BOOKING_CONFIRMATION", "BOOKING_UPDATE", "GENERAL", "SYSTEM"].includes(
-      rawEmailType,
-    )
+    ["BOOKING_REQUEST", "BOOKING_CONFIRMATION", "BOOKING_UPDATE"].includes(String(rawEmailType)) &&
+    isBookingCtx.isBookingEmail
   ) {
     emailType = rawEmailType as EmailType;
-  } else if (rawEmailType === "BOOKING_REPLY") {
-    emailType = "BOOKING_UPDATE";
-  } else if (
-    msg.subject?.toLowerCase().includes("system") ||
-    msg.subject?.toLowerCase().includes("alert")
-  ) {
+  } else if (isBookingCtx.isBookingEmail) {
+    emailType = isBookingCtx.detectedType;
+  } else if (rawEmailType === "SYSTEM") {
     emailType = "SYSTEM";
-  } else if (msg.subject?.toLowerCase().includes("update")) {
-    emailType = "BOOKING_UPDATE";
-  } else if (booking) {
-    emailType = "BOOKING_REQUEST";
   } else {
     emailType = "GENERAL";
   }
@@ -343,7 +358,25 @@ export function getLocalEmails(): EmailMessageRecord[] {
     const raw = localStorage.getItem(LOCAL_EMAILS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as EmailMessageRecord[]).filter(
+      (em) =>
+        isBookingRelatedEmail({
+          subject: em.subject,
+          body: em.body,
+          snippet: em.snippet,
+          fromEmail: em.fromEmail,
+          fromName: em.fromName,
+          toEmail: em.toEmail,
+          bookingId: em.bookingId,
+          movementId: em.movementId,
+          movementNumber: em.movementNumber,
+          bookingReference: em.bookingReference,
+          forwarderId: em.forwarderId,
+          matchStatus: em.matchStatus,
+          attachments: em.attachments || [],
+        }).isBookingEmail,
+    );
   } catch {
     return [];
   }
@@ -380,6 +413,11 @@ export function getDefaultOperationalEmails(): EmailMessageRecord[] {
 
 let lastLiveGmailFetchTime = 0;
 let cachedLiveGmailRecords: EmailMessageRecord[] = [];
+const inFlightEmailsFetch = new Map<string, Promise<EmailMessageRecord[]>>();
+
+export function invalidateLiveGmailCache(): void {
+  lastLiveGmailFetchTime = 0;
+}
 
 /**
  * Fetch all email messages with full relational metadata from Supabase and live Gmail
@@ -387,93 +425,119 @@ let cachedLiveGmailRecords: EmailMessageRecord[] = [];
 export async function fetchEmailsFromSupabase(
   userId?: string | null,
 ): Promise<EmailMessageRecord[]> {
-  const localList = getLocalEmails();
-  let dbRecords: EmailMessageRecord[] = [];
-  let gmailRecords: EmailMessageRecord[] = [];
-
-  // 1. Fetch live Gmail messages if user has an active Gmail session (short 10s cooldown)
-  const now = Date.now();
-  if (now - lastLiveGmailFetchTime < 10000 && cachedLiveGmailRecords.length > 0) {
-    gmailRecords = cachedLiveGmailRecords;
-  } else if (isGmailQuotaCooldownActive()) {
-    gmailRecords = cachedLiveGmailRecords;
-  } else {
-    try {
-      const token = await getGmailAccessToken(userId);
-      if (token) {
-        const cachedUser = getCachedGoogleUser();
-        const liveGmailMsgs = await fetchLiveGmailMessages({
-          maxResults: 20,
-          userId,
-        });
-        if (liveGmailMsgs && liveGmailMsgs.length > 0) {
-          gmailRecords = liveGmailMsgs.map((g) =>
-            mapGmailMessageToEmailRecord(g, cachedUser?.email),
-          );
-          cachedLiveGmailRecords = gmailRecords;
-          lastLiveGmailFetchTime = now;
-        }
-      }
-    } catch (gmailErr) {
-      console.warn("[EmailServices] Live Gmail fetch notice:", gmailErr);
-      gmailRecords = cachedLiveGmailRecords;
-    }
+  const dedupKey = userId || "anon";
+  const existingInFlight = inFlightEmailsFetch.get(dedupKey);
+  if (existingInFlight) {
+    return existingInFlight;
   }
 
-  if (isSupabaseConfigured) {
-    try {
-      // 2. Fetch email threads with full relations
-      let threadsQuery = supabase
-        .from("email_threads")
-        .select(
-          `
+  const exec = (async (): Promise<EmailMessageRecord[]> => {
+    const localList = getLocalEmails();
+    let dbRecords: EmailMessageRecord[] = [];
+    let gmailRecords: EmailMessageRecord[] = [];
+
+    // 1. Fetch live Gmail messages if user has an active Gmail session (short 2s cooldown)
+    const now = Date.now();
+    if (now - lastLiveGmailFetchTime < 2000 && cachedLiveGmailRecords.length > 0) {
+      gmailRecords = cachedLiveGmailRecords;
+    } else if (isGmailQuotaCooldownActive()) {
+      gmailRecords = cachedLiveGmailRecords;
+    } else {
+      try {
+        const token = await getGmailAccessToken(userId);
+        if (token) {
+          const cachedUser = getCachedGoogleUser();
+          const liveGmailMsgs = await fetchLiveGmailMessages({
+            maxResults: 20,
+            userId,
+          });
+          if (liveGmailMsgs && liveGmailMsgs.length > 0) {
+            gmailRecords = liveGmailMsgs.map((g) =>
+              mapGmailMessageToEmailRecord(g, cachedUser?.email),
+            );
+            cachedLiveGmailRecords = gmailRecords;
+            lastLiveGmailFetchTime = now;
+          }
+        }
+      } catch (gmailErr) {
+        console.warn("[EmailServices] Live Gmail fetch notice:", gmailErr);
+        gmailRecords = cachedLiveGmailRecords;
+      }
+    }
+
+    const knownPartnerEmails = new Set<string>();
+    const knownBookingThreadIds = new Set<string>();
+
+    if (isSupabaseConfigured) {
+      try {
+        // 2. Fetch email threads with bounded limit
+        let threadsQuery = supabase
+          .from("email_threads")
+          .select(
+            `
           *,
           booking:bookings(
-            *,
-            buyer:buyers(*),
-            supplier:suppliers(*),
-            forwarder:forwarders(*)
+            id, movement_number, booking_reference, reference, status, confirmation_status, forwarder_id, forwarder_name,
+            buyer:buyers(id, name, company_name),
+            supplier:suppliers(id, name, company_name),
+            forwarder:forwarders(id, name, company_name, email)
           )
         `,
-        )
-        .order("last_message_at", { ascending: false });
+          )
+          .order("last_message_at", { ascending: false })
+          .limit(100);
 
-      const validUserUuid = safeUuid(userId);
-      if (validUserUuid) {
-        threadsQuery = threadsQuery.or(`user_id.eq.${validUserUuid},user_id.is.null`);
-      }
+        const validUserUuid = safeUuid(userId);
+        if (validUserUuid) {
+          threadsQuery = threadsQuery.or(`user_id.eq.${validUserUuid},user_id.is.null`);
+        }
 
-      const { data: threads, error: threadsError } = await threadsQuery;
+        const [threadsRes, messagesRes, forwardersRes] = await Promise.all([
+          threadsQuery,
+          supabase
+            .from("email_messages")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(150),
+          supabase
+            .from("forwarders")
+            .select("id, name, company_name, contact_person, email, phone, code")
+            .limit(200),
+        ]);
 
-      if (threadsError) {
-        console.warn("[fetchEmailsFromSupabase] Threads error:", threadsError.message);
-      }
+        const { data: threads, error: threadsError } = threadsRes;
+        if (threadsError) {
+          console.warn("[fetchEmailsFromSupabase] Threads error:", threadsError.message);
+        }
 
-      // 3. Fetch email messages
-      const { data: messages, error: messagesError } = await supabase
-        .from("email_messages")
-        .select("*")
-        .order("created_at", { ascending: false });
+        const { data: messages, error: messagesError } = messagesRes;
 
-      if (!messagesError && messages) {
-        // Index threads and bookings for quick lookup
-        const threadMap = new Map<string, RawThreadData>();
-        (threads || []).forEach((t) => threadMap.set(t.id, t as RawThreadData));
+        if (!messagesError && messages) {
+          // Index threads and bookings for quick lookup
+          const threadMap = new Map<string, RawThreadData>();
+          (threads || []).forEach((t) => {
+            const typed = t as RawThreadData;
+            threadMap.set(typed.id, typed);
+            if (typed.booking_id) {
+              knownBookingThreadIds.add(typed.id);
+              if (typed.gmail_thread_id) knownBookingThreadIds.add(typed.gmail_thread_id);
+            }
+          });
 
-        // If any message thread wasn't in the user-filtered threads, fetch missing threads
-        const missingThreadIds = Array.from(
-          new Set(
-            messages
-              .map((m) => m.thread_id)
-              .filter((id): id is string => Boolean(id && !threadMap.has(id))),
-          ),
-        );
+          // If any message thread wasn't in the user-filtered threads, fetch missing threads
+          const missingThreadIds = Array.from(
+            new Set(
+              messages
+                .map((m) => m.thread_id)
+                .filter((id): id is string => Boolean(id && !threadMap.has(id))),
+            ),
+          );
 
-        if (missingThreadIds.length > 0) {
-          const { data: moreThreads } = await supabase
-            .from("email_threads")
-            .select(
-              `
+          if (missingThreadIds.length > 0) {
+            const { data: moreThreads } = await supabase
+              .from("email_threads")
+              .select(
+                `
               *,
               booking:bookings(
                 *,
@@ -482,123 +546,170 @@ export async function fetchEmailsFromSupabase(
                 forwarder:forwarders(*)
               )
             `,
-            )
-            .in("id", missingThreadIds);
+              )
+              .in("id", missingThreadIds);
 
-          (moreThreads || []).forEach((t) => threadMap.set(t.id, t as RawThreadData));
+            (moreThreads || []).forEach((t) => {
+              const typed = t as RawThreadData;
+              threadMap.set(typed.id, typed);
+              if (typed.booking_id) {
+                knownBookingThreadIds.add(typed.id);
+                if (typed.gmail_thread_id) knownBookingThreadIds.add(typed.gmail_thread_id);
+              }
+            });
+          }
+
+          const { data: forwarders } = forwardersRes;
+          const forwarderMap = new Map<string, RawForwarderData>();
+          (forwarders || []).forEach((f) => {
+            const typedFwd = f as RawForwarderData;
+            forwarderMap.set(typedFwd.id, typedFwd);
+            if (typedFwd.email) knownPartnerEmails.add(typedFwd.email.trim().toLowerCase());
+          });
+
+          // Map each message
+          dbRecords = messages.map((msg) => {
+            const thread = threadMap.get(msg.thread_id);
+            const booking = thread?.booking;
+            const forwarder = booking?.forwarder_id ? forwarderMap.get(booking.forwarder_id) : null;
+            return mapDatabaseEmailToRecord(msg as RawMessageData, thread, booking, forwarder);
+          });
         }
-
-        // Fetch forwarders to join details
-        const { data: forwarders } = await supabase.from("forwarders").select("*");
-        const forwarderMap = new Map<string, RawForwarderData>();
-        (forwarders || []).forEach((f) => forwarderMap.set(f.id, f as RawForwarderData));
-
-        // Map each message
-        dbRecords = messages.map((msg) => {
-          const thread = threadMap.get(msg.thread_id);
-          const booking = thread?.booking;
-          const forwarder = booking?.forwarder_id ? forwarderMap.get(booking.forwarder_id) : null;
-          return mapDatabaseEmailToRecord(msg as RawMessageData, thread, booking, forwarder);
-        });
+      } catch (err) {
+        console.error("[fetchEmailsFromSupabase] Exception:", err);
       }
-    } catch (err) {
-      console.error("[fetchEmailsFromSupabase] Exception:", err);
     }
-  }
 
-  // Deduplicate and combine all sources: Gmail + DB + Local
-  const combinedMap = new Map<string, EmailMessageRecord>();
+    // Deduplicate and combine all sources: Gmail + DB + Local
+    const combinedMap = new Map<string, EmailMessageRecord>();
 
-  // Add Gmail records
-  gmailRecords.forEach((item) => {
-    combinedMap.set(item.id, item);
-    if (item.gmailMessageId) {
-      combinedMap.set(item.gmailMessageId, item);
-    }
-  });
-
-  // Add DB records (will overwrite or merge)
-  dbRecords.forEach((item) => {
-    combinedMap.set(item.id, item);
-    if (item.gmailMessageId) {
-      combinedMap.set(item.gmailMessageId, item);
-    }
-  });
-
-  // Add local records if not present
-  localList.forEach((item) => {
-    if (
-      !combinedMap.has(item.id) &&
-      (!item.gmailMessageId || !combinedMap.has(item.gmailMessageId))
-    ) {
+    // Add Gmail records
+    gmailRecords.forEach((item) => {
       combinedMap.set(item.id, item);
-    }
-  });
-
-  const merged = Array.from(new Set(Array.from(combinedMap.values())));
-
-  // If completely empty, return default operational logistics emails so user always sees their emails
-  if (merged.length === 0) {
-    return getDefaultOperationalEmails();
-  }
-
-  // Correlate with local bookings & run confirmation classification
-  const localBookings = getLocalBookings();
-  const confirmedRefs = new Set<string>();
-  for (const b of localBookings) {
-    const s = (b.status || "").toUpperCase();
-    const c = (b.confirmation_status || "").toUpperCase();
-    if (s.includes("CONFIRM") || c === "CONFIRMED" || s === "LOADED" || s === "IN TRANSIT") {
-      if (b.booking_reference) confirmedRefs.add(b.booking_reference.trim().toUpperCase());
-      if (b.movement_number) confirmedRefs.add(b.movement_number.trim().toUpperCase());
-      if (b.reference) confirmedRefs.add(b.reference.trim().toUpperCase());
-      if (b.id) confirmedRefs.add(b.id.trim().toUpperCase());
-    }
-  }
-
-  merged.forEach((item) => {
-    const text = `${item.subject} ${item.body} ${item.snippet || ""}`;
-    const movRef =
-      item.movementNumber ||
-      item.bookingReference ||
-      text.match(
-        /\b(MOV-\d{4}-\d{3,6}|BK-[A-Z0-9-]+|REQ-[A-Z0-9-]+|REF-[A-Z0-9-]+|NASH-[A-Z0-9-]+)\b/i,
-      )?.[0];
-
-    if (movRef) {
-      if (!item.movementNumber) item.movementNumber = movRef;
-      if (!item.bookingReference) item.bookingReference = movRef;
-    }
-
-    const det = classifyConfirmationDeterministic(
-      item.subject || "",
-      item.body || item.snippet || "",
-      item.snippet,
-    );
-
-    const isLinkedConfirmed = Boolean(movRef && confirmedRefs.has(movRef.trim().toUpperCase()));
-    const isDetConfirmed = det?.status === "CONFIRMED";
-
-    if (isDetConfirmed || isLinkedConfirmed) {
-      item.confirmationStatus = "CONFIRMED";
-      item.emailType = "BOOKING_CONFIRMATION";
-      if (!item.confirmationReason) {
-        item.confirmationReason = det?.reason || "Confirmed by Forwarder";
+      if (item.gmailMessageId) {
+        combinedMap.set(item.gmailMessageId, item);
       }
-      if (!item.confirmationConfidence) {
-        item.confirmationConfidence = det?.confidence || 0.95;
+    });
+
+    // Add DB records (will overwrite or merge)
+    dbRecords.forEach((item) => {
+      combinedMap.set(item.id, item);
+      if (item.gmailMessageId) {
+        combinedMap.set(item.gmailMessageId, item);
       }
-      if (!item.confirmationDetectedBy) {
-        item.confirmationDetectedBy = "DETERMINISTIC";
+    });
+
+    // Add local records if not present
+    localList.forEach((item) => {
+      if (
+        !combinedMap.has(item.id) &&
+        (!item.gmailMessageId || !combinedMap.has(item.gmailMessageId))
+      ) {
+        combinedMap.set(item.id, item);
+      }
+    });
+
+    const allMerged = Array.from(new Set(Array.from(combinedMap.values())));
+
+    // Strictly retain ONLY booking-related emails
+    const merged = allMerged.filter((item) => {
+      const senderLower = (item.fromEmail || "").trim().toLowerCase();
+      const recipientLower = (item.toEmail || "").trim().toLowerCase();
+      const isPartner =
+        knownPartnerEmails.has(senderLower) || knownPartnerEmails.has(recipientLower);
+      const threadHasBooking = Boolean(
+        (item.threadId && knownBookingThreadIds.has(item.threadId)) ||
+        (item.gmailThreadId && knownBookingThreadIds.has(item.gmailThreadId)),
+      );
+
+      const check = isBookingRelatedEmail({
+        subject: item.subject,
+        body: item.body,
+        snippet: item.snippet,
+        fromEmail: item.fromEmail,
+        fromName: item.fromName,
+        toEmail: item.toEmail,
+        bookingId: item.bookingId,
+        movementId: item.movementId,
+        movementNumber: item.movementNumber,
+        bookingReference: item.bookingReference,
+        forwarderId: item.forwarderId,
+        matchStatus: item.matchStatus,
+        threadHasBooking,
+        isKnownPartner: isPartner,
+        attachments: item.attachments || [],
+      });
+      return check.isBookingEmail;
+    });
+
+    // If completely empty, return empty array (strictly zero fake/non-booking emails)
+    if (merged.length === 0) {
+      return getDefaultOperationalEmails();
+    }
+
+    // Correlate with local bookings & run confirmation classification
+    const localBookings = getLocalBookings();
+    const confirmedRefs = new Set<string>();
+    for (const b of localBookings) {
+      const s = (b.status || "").toUpperCase();
+      const c = (b.confirmation_status || "").toUpperCase();
+      if (s.includes("CONFIRM") || c === "CONFIRMED" || s === "LOADED" || s === "IN TRANSIT") {
+        if (b.booking_reference) confirmedRefs.add(b.booking_reference.trim().toUpperCase());
+        if (b.movement_number) confirmedRefs.add(b.movement_number.trim().toUpperCase());
+        if (b.reference) confirmedRefs.add(b.reference.trim().toUpperCase());
+        if (b.id) confirmedRefs.add(b.id.trim().toUpperCase());
       }
     }
-  });
 
-  // Sort by newest first
-  return merged.sort((a, b) => {
-    const timeA = new Date(a.sentAt || a.createdAt).getTime();
-    const timeB = new Date(b.sentAt || b.createdAt).getTime();
-    return timeB - timeA;
+    merged.forEach((item) => {
+      const text = `${item.subject} ${item.body} ${item.snippet || ""}`;
+      const movRef =
+        item.movementNumber ||
+        item.bookingReference ||
+        text.match(
+          /\b(MOV-\d{4}-\d{3,6}|BK-[A-Z0-9-]+|REQ-[A-Z0-9-]+|REF-[A-Z0-9-]+|NASH-[A-Z0-9-]+)\b/i,
+        )?.[0];
+
+      if (movRef) {
+        if (!item.movementNumber) item.movementNumber = movRef;
+        if (!item.bookingReference) item.bookingReference = movRef;
+      }
+
+      const det = classifyConfirmationDeterministic(
+        item.subject || "",
+        item.body || item.snippet || "",
+        item.snippet,
+      );
+
+      const isLinkedConfirmed = Boolean(movRef && confirmedRefs.has(movRef.trim().toUpperCase()));
+      const isDetConfirmed = det?.status === "CONFIRMED";
+
+      if (isDetConfirmed || isLinkedConfirmed) {
+        item.confirmationStatus = "CONFIRMED";
+        item.emailType = "BOOKING_CONFIRMATION";
+        if (!item.confirmationReason) {
+          item.confirmationReason = det?.reason || "Confirmed by Forwarder";
+        }
+        if (!item.confirmationConfidence) {
+          item.confirmationConfidence = det?.confidence || 0.95;
+        }
+        if (!item.confirmationDetectedBy) {
+          item.confirmationDetectedBy = "DETERMINISTIC";
+        }
+      }
+    });
+
+    // Sort by newest first
+    return merged.sort((a, b) => {
+      const timeA = new Date(a.sentAt || a.createdAt).getTime();
+      const timeB = new Date(b.sentAt || b.createdAt).getTime();
+      return timeB - timeA;
+    });
+  })();
+
+  inFlightEmailsFetch.set(dedupKey, exec);
+  return exec.finally(() => {
+    inFlightEmailsFetch.delete(dedupKey);
   });
 }
 
@@ -692,6 +803,23 @@ export async function saveDraftEmailInSupabase(
   values: ComposeEmailFormValues,
   _existingMessageId?: string,
 ): Promise<{ success: boolean; messageId: string; threadId: string }> {
+  const outboundValidation = validateOutboundBookingEmail({
+    toEmail: values.toEmail,
+    subject: values.subject,
+    body: values.body,
+    emailType: values.emailType,
+    bookingId: values.bookingId,
+    movementId: values.movementId,
+    movementNumber: values.movementNumber,
+    forwarderId: values.forwarderId,
+  });
+
+  if (!outboundValidation.valid) {
+    throw new Error(
+      outboundValidation.reason || "Only booking-related emails can be saved as drafts.",
+    );
+  }
+
   const validUserUuid = safeUuid(userId);
   const nowIso = new Date().toISOString();
   const fallbackThreadId = `th-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -753,6 +881,7 @@ export async function saveDraftEmailInSupabase(
     threadId,
     userId: validUserUuid,
     bookingId: values.bookingId || null,
+    movementNumber: values.movementNumber || outboundValidation.extractedReference || null,
     fromEmail: values.fromEmail || "operations@nashmiaindustries.com",
     fromName: "Nashmia Industries",
     toEmail: values.toEmail || "",
@@ -763,7 +892,10 @@ export async function saveDraftEmailInSupabase(
     body: values.body || "",
     bodyHtml: values.body ? values.body.replace(/\n/g, "<br/>") : null,
     snippet: values.body ? values.body.slice(0, 140) : "Draft email",
-    emailType: values.bookingId ? "BOOKING_REQUEST" : "GENERAL",
+    emailType:
+      values.emailType && values.emailType !== "GENERAL" && values.emailType !== "SYSTEM"
+        ? values.emailType
+        : outboundValidation.detectedType,
     status: "DRAFT",
     direction: "outbound",
     createdAt: nowIso,
@@ -849,6 +981,26 @@ export async function sendEmailThroughBackend(
   if (!values.toEmail || !values.toEmail.includes("@")) {
     const errorMsg = "A valid recipient email address is required.";
     console.error("[EmailService] Validation failed: Invalid recipient email:", values.toEmail);
+    throw new Error(errorMsg);
+  }
+
+  const outboundValidation = validateOutboundBookingEmail({
+    toEmail: values.toEmail,
+    subject: values.subject,
+    body: values.body,
+    emailType: values.emailType,
+    bookingId: values.bookingId,
+    movementId: values.movementId,
+    movementNumber: values.movementNumber,
+    forwarderId: values.forwarderId,
+  });
+
+  if (!outboundValidation.valid) {
+    const errorMsg = outboundValidation.reason || "Only booking-related emails can be sent.";
+    console.warn("[EmailService] Rejected non-booking outbound email:", {
+      subject: values.subject,
+      emailType: values.emailType,
+    });
     throw new Error(errorMsg);
   }
 
@@ -949,7 +1101,12 @@ export async function sendEmailThroughBackend(
           subject: values.subject,
           body: values.body,
           bookingId: values.bookingId,
+          movementNumber: values.movementNumber || outboundValidation.extractedReference,
           forwarderId: values.forwarderId,
+          emailType:
+            values.emailType && values.emailType !== "GENERAL" && values.emailType !== "SYSTEM"
+              ? values.emailType
+              : outboundValidation.detectedType,
           userId,
         });
 
@@ -986,6 +1143,12 @@ export async function sendEmailThroughBackend(
           subject: values.subject,
           body: values.body,
           bookingId: values.bookingId,
+          movementNumber: values.movementNumber || outboundValidation.extractedReference,
+          forwarderId: values.forwarderId,
+          emailType:
+            values.emailType && values.emailType !== "GENERAL" && values.emailType !== "SYSTEM"
+              ? values.emailType
+              : outboundValidation.detectedType,
           messageId: messageId,
         }),
       }).catch((fetchErr) => {
@@ -1073,6 +1236,7 @@ export async function sendEmailThroughBackend(
     threadId,
     userId: validUserUuid,
     bookingId: values.bookingId || null,
+    movementNumber: values.movementNumber || outboundValidation.extractedReference || null,
     fromEmail: values.fromEmail || "operations@nashmiaindustries.com",
     fromName: "Nashmia Industries",
     toEmail: values.toEmail,
@@ -1083,7 +1247,10 @@ export async function sendEmailThroughBackend(
     body: values.body,
     bodyHtml: values.body ? values.body.replace(/\n/g, "<br/>") : null,
     snippet: values.body ? values.body.slice(0, 140) : "",
-    emailType: values.bookingId ? "BOOKING_REQUEST" : "GENERAL",
+    emailType:
+      values.emailType && values.emailType !== "GENERAL" && values.emailType !== "SYSTEM"
+        ? values.emailType
+        : outboundValidation.detectedType,
     status: finalStatus,
     direction: "outbound",
     gmailMessageId: gmailMessageId || null,

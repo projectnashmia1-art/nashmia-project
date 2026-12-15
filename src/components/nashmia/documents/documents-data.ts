@@ -242,6 +242,63 @@ export function saveDriveDocument(file: DriveFile): DriveFile[] {
 }
 
 /**
+ * Merges a batch of DriveFile records in memory and performs at most one localStorage write.
+ */
+export function mergeDriveDocumentsBatch(incomingFiles: DriveFile[]): {
+  files: DriveFile[];
+  changed: boolean;
+} {
+  const current = getSavedDocuments();
+  if (!incomingFiles || incomingFiles.length === 0) {
+    return { files: current, changed: false };
+  }
+
+  const fileMap = new Map<string, DriveFile>();
+  for (const item of current) {
+    if (item && item.id) fileMap.set(item.id, item);
+  }
+
+  let changed = false;
+  for (const serverFile of incomingFiles) {
+    if (!serverFile || !serverFile.id) continue;
+    const existing = fileMap.get(serverFile.id);
+    if (!existing) {
+      fileMap.set(serverFile.id, serverFile);
+      changed = true;
+    } else if (
+      (!existing.url && serverFile.url) ||
+      (!existing.metadata?.fileUrl && serverFile.metadata?.fileUrl) ||
+      (serverFile.metadata?.uploadStatus &&
+        serverFile.metadata?.uploadStatus !== existing.metadata?.uploadStatus)
+    ) {
+      fileMap.set(serverFile.id, {
+        ...existing,
+        ...serverFile,
+        metadata: {
+          ...existing.metadata,
+          ...serverFile.metadata,
+        },
+      });
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return { files: current, changed: false };
+  }
+
+  const merged = Array.from(fileMap.values());
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(DOCUMENTS_STORAGE_KEY, JSON.stringify(merged));
+    } catch (err) {
+      console.warn("Failed to batch save documents to localStorage:", err);
+    }
+  }
+  return { files: merged, changed: true };
+}
+
+/**
  * Removes a DriveFile from client storage by ID.
  */
 export function removeDriveDocument(fileId: string): DriveFile[] {

@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabase } from "./supabase";
+import { isSupabaseConfigured, supabase, getServerSupabaseClient } from "./supabase";
 import { safeUuid } from "./supabase-services";
 import { extractMovementNumber } from "./movement-lifecycle";
 import { executeMovementForwarderMatch } from "./movement-forwarder-matcher";
@@ -9,6 +9,9 @@ import {
 } from "./movement-confirmation-engine";
 import { processIncomingEmailReply } from "./incoming-reply-processor";
 import { getOrRefreshActiveGmailConnection } from "./server-gmail-token";
+import { isBookingRelatedEmail } from "./booking-email-filter";
+import { extractDomain } from "./movement-forwarder-matcher";
+import { publishEmailStreamEvent } from "./email-sse-hub";
 
 interface MessagePartPayload {
   filename?: string;
@@ -43,6 +46,26 @@ function safeBase64UrlDecode(input: string): string {
       return "";
     }
   }
+}
+
+function stripHtmlToText(html: string): string {
+  if (!html) return "";
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<(?:br|hr)\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|tr|li|h[1-6]|table|blockquote)>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, " | ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function extractExtensionFromMime(mimeType?: string): string {
@@ -130,6 +153,7 @@ export interface SyncGmailRepliesOptions {
   accessToken?: string | null;
   userEmail?: string | null;
   maxResults?: number;
+  forceFullList?: boolean;
 }
 
 export interface SyncGmailRepliesResult {
@@ -146,11 +170,59 @@ export interface SyncGmailRepliesResult {
     from: string;
     movementNumber: string | null;
     matchedBookingId: string | null;
+    matchStatus?: string;
+    matchReason?: string;
+    confirmationStatus?: string;
+    confirmationConfidence?: number;
+    confirmationReason?: string;
+    actionTaken?: string;
   }>;
 }
 
 let quotaCooldownUntil = 0;
 const processedServerMessageIds = new Set<string>();
+const accountHistoryIdMap = new Map<string, string>();
+const accountLastSyncWriteMs = new Map<string, number>();
+
+let cachedPartnerDirectory: {
+  emails: Set<string>;
+  domains: Set<string>;
+  fetchedAt: number;
+} | null = null;
+
+async function getCachedPartnerDirectory(db: typeof supabase) {
+  const now = Date.now();
+  if (cachedPartnerDirectory && now - cachedPartnerDirectory.fetchedAt < 30000) {
+    return cachedPartnerDirectory;
+  }
+
+  const [{ data: partnerFwds }, { data: partnerBuyers }, { data: partnerSuppliers }] =
+    await Promise.all([
+      db.from("forwarders").select("email, website").limit(200),
+      db.from("buyers").select("email").limit(200),
+      db.from("suppliers").select("email").limit(200),
+    ]);
+
+  const emails = new Set(
+    [
+      ...(partnerFwds || []).map((f: { email?: string | null }) => f.email),
+      ...(partnerBuyers || []).map((b: { email?: string | null }) => b.email),
+      ...(partnerSuppliers || []).map((s: { email?: string | null }) => s.email),
+    ]
+      .filter((e): e is string => Boolean(e))
+      .map((e) => e.trim().toLowerCase()),
+  );
+
+  const domains = new Set(
+    [
+      ...Array.from(emails).map((e) => extractDomain(e)),
+      ...(partnerFwds || []).map((f: { website?: string | null }) => extractDomain(f.website)),
+    ].filter((d): d is string => Boolean(d)),
+  );
+
+  cachedPartnerDirectory = { emails, domains, fetchedAt: now };
+  return cachedPartnerDirectory;
+}
 
 /**
  * Ensures an Email Thread exists in Supabase.
@@ -310,14 +382,7 @@ export async function ensureServerEmailThread(
     }
   }
 
-  // 5. Fallback: Find any existing thread in email_threads to avoid breaking the NOT NULL constraint
-  const { data: fallbackThread } = await supabaseClient
-    .from("email_threads")
-    .select("id")
-    .limit(1)
-    .maybeSingle();
-
-  return fallbackThread?.id || null;
+  return null;
 }
 
 /**
@@ -447,118 +512,251 @@ export async function executeServerGmailSync(
 
     try {
       const maxResults = options.maxResults || 25;
-      // Fetch incoming inbox messages (query recent messages to catch forwarder replies immediately)
-      let listRes = await fetch(
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}&q=is:inbox`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      );
+      const accountKey = (accountEmail || conn.id || "default").trim().toLowerCase();
+      const cachedHistoryId = !options.forceFullList
+        ? accountHistoryIdMap.get(accountKey)
+        : undefined;
 
-      if (!listRes.ok && listRes.status === 401 && conn.id !== "direct-token") {
-        console.warn(
-          `[ServerGmailSync] Gmail access token expired (401) for ${accountEmail}. Attempting auto-refresh via refresh_token...`,
-        );
-        const refreshed = await getOrRefreshActiveGmailConnection(conn.user_id, true);
-        if (refreshed?.connection?.access_token) {
-          token = refreshed.connection.access_token;
-          listRes = await fetch(
-            `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}&q=is:inbox`,
-            {
-              headers: { Authorization: `Bearer ${token}` },
-            },
-          );
-        }
-      }
+      let messages: Array<{ id: string; threadId: string }> = [];
+      let nextHistoryId: string | undefined;
+      let usedHistoryApi = false;
 
-      if (!listRes.ok) {
-        if (listRes.status === 401) {
-          console.warn(
-            `[ServerGmailSync] Gmail access token for ${accountEmail} is expired or invalid (401). Skipping synchronization until re-authenticated.`,
-          );
-          continue;
-        }
-        if (listRes.status === 403 || listRes.status === 429) {
-          quotaCooldownUntil = Date.now() + 30000;
-          console.warn(
-            `[ServerGmailSync] Gmail API quota limit reached (HTTP ${listRes.status}) for ${accountEmail}. Initiating 30s cooldown.`,
-          );
-          break;
-        }
-        console.warn(
-          `[ServerGmailSync] Gmail API list notice for ${accountEmail} (${listRes.status})`,
-        );
-        continue;
-      }
-
-      const listData = (await listRes.json()) as {
-        messages?: Array<{ id: string; threadId: string }>;
-      };
-
-      const messages = listData.messages || [];
-      totalProcessed += messages.length;
-
-      const unexaminedStubs = messages.filter(
-        (m: { id: string }) => !processedServerMessageIds.has(m.id),
-      );
-      if (unexaminedStubs.length === 0) {
-        continue;
-      }
-
-      // Single batched check in database instead of N sequential queries
-      const stubIds = unexaminedStubs.map((m: { id: string }) => m.id);
-      const { data: existingRows } = await supabase
-        .from("email_messages")
-        .select("gmail_message_id")
-        .in("gmail_message_id", stubIds);
-
-      const existingSet = new Set(
-        (existingRows || []).map((r: { gmail_message_id: string }) => r.gmail_message_id),
-      );
-      for (const id of stubIds) {
-        if (existingSet.has(id)) {
-          processedServerMessageIds.add(id);
-        }
-      }
-
-      const newMessagesToFetch = unexaminedStubs.filter(
-        (m: { id: string }) => !existingSet.has(m.id),
-      );
-
-      for (const msgStub of newMessagesToFetch) {
-        // Step 2: Fetch message details from Gmail with auto token-refresh on 401
-        let msgRes = await fetch(
-          `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgStub.id}?format=full`,
+      if (cachedHistoryId) {
+        let histRes = await fetch(
+          `https://gmail.googleapis.com/gmail/v1/users/me/history?startHistoryId=${encodeURIComponent(cachedHistoryId)}&historyTypes=messageAdded&labelId=INBOX`,
           {
             headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
           },
         );
 
-        if (!msgRes.ok && msgRes.status === 401 && conn.id !== "direct-token") {
+        if (!histRes.ok && histRes.status === 401 && conn.id !== "direct-token") {
           const refreshed = await getOrRefreshActiveGmailConnection(conn.user_id, true);
           if (refreshed?.connection?.access_token) {
             token = refreshed.connection.access_token;
-            msgRes = await fetch(
-              `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgStub.id}?format=full`,
+            histRes = await fetch(
+              `https://gmail.googleapis.com/gmail/v1/users/me/history?startHistoryId=${encodeURIComponent(cachedHistoryId)}&historyTypes=messageAdded&labelId=INBOX`,
               {
                 headers: { Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(8000),
               },
             );
           }
         }
 
-        if (!msgRes.ok) {
-          if (msgRes.status === 403 || msgRes.status === 429) {
+        if (histRes.ok) {
+          usedHistoryApi = true;
+          const histData = (await histRes.json()) as {
+            history?: Array<{
+              messagesAdded?: Array<{
+                message?: { id?: string; threadId?: string; labelIds?: string[] };
+              }>;
+            }>;
+            historyId?: string;
+          };
+          nextHistoryId = histData.historyId || cachedHistoryId;
+          const seenIds = new Set<string>();
+          const extractedStubs: Array<{ id: string; threadId: string }> = [];
+          for (const rec of histData.history || []) {
+            for (const added of rec.messagesAdded || []) {
+              const m = added.message;
+              if (!m?.id || seenIds.has(m.id)) continue;
+              if (Array.isArray(m.labelIds) && !m.labelIds.includes("INBOX")) continue;
+              seenIds.add(m.id);
+              extractedStubs.push({ id: m.id, threadId: m.threadId || m.id });
+            }
+          }
+          messages = extractedStubs;
+        } else if (histRes.status === 404 || histRes.status === 400) {
+          // Stale historyId — reset and fall back to messages.list immediately
+          accountHistoryIdMap.delete(accountKey);
+        } else if (histRes.status === 401) {
+          console.warn(
+            `[ServerGmailSync] Gmail access token for ${accountEmail} is expired or invalid (401). Skipping synchronization until re-authenticated.`,
+          );
+          continue;
+        } else if (histRes.status === 403 || histRes.status === 429) {
+          quotaCooldownUntil = Date.now() + 30000;
+          console.warn(
+            `[ServerGmailSync] Gmail API quota limit reached (HTTP ${histRes.status}) for ${accountEmail}. Initiating 30s cooldown.`,
+          );
+          break;
+        }
+      }
+
+      if (!usedHistoryApi) {
+        // Seed current historyId from profile in parallel with initial inbox list
+        const [listResInitial, profileRes] = await Promise.all([
+          fetch(
+            `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}&q=is:inbox`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              signal: AbortSignal.timeout(10000),
+            },
+          ),
+          fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
+          }).catch(() => null),
+        ]);
+
+        let listRes = listResInitial;
+
+        if (profileRes && profileRes.ok) {
+          try {
+            const profJson = (await profileRes.json()) as { historyId?: string };
+            if (profJson.historyId) {
+              nextHistoryId = profJson.historyId;
+            }
+          } catch {
+            // ignore profile parse issue
+          }
+        }
+
+        if (!listRes.ok && listRes.status === 401 && conn.id !== "direct-token") {
+          console.warn(
+            `[ServerGmailSync] Gmail access token expired (401) for ${accountEmail}. Attempting auto-refresh via refresh_token...`,
+          );
+          const refreshed = await getOrRefreshActiveGmailConnection(conn.user_id, true);
+          if (refreshed?.connection?.access_token) {
+            token = refreshed.connection.access_token;
+            const [retryListRes, retryProfRes] = await Promise.all([
+              fetch(
+                `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}&q=is:inbox`,
+                {
+                  headers: { Authorization: `Bearer ${token}` },
+                  signal: AbortSignal.timeout(10000),
+                },
+              ),
+              fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(8000),
+              }).catch(() => null),
+            ]);
+            listRes = retryListRes;
+            if (!nextHistoryId && retryProfRes && retryProfRes.ok) {
+              try {
+                const profJson = (await retryProfRes.json()) as { historyId?: string };
+                if (profJson.historyId) nextHistoryId = profJson.historyId;
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+
+        if (!listRes.ok) {
+          if (listRes.status === 401) {
+            console.warn(
+              `[ServerGmailSync] Gmail access token for ${accountEmail} is expired or invalid (401). Skipping synchronization until re-authenticated.`,
+            );
+            continue;
+          }
+          if (listRes.status === 403 || listRes.status === 429) {
             quotaCooldownUntil = Date.now() + 30000;
             console.warn(
-              `[ServerGmailSync] Quota limit hit during message detail fetch. Initiating 30s cooldown.`,
+              `[ServerGmailSync] Gmail API quota limit reached (HTTP ${listRes.status}) for ${accountEmail}. Initiating 30s cooldown.`,
             );
             break;
           }
+          console.warn(
+            `[ServerGmailSync] Gmail API list notice for ${accountEmail} (${listRes.status})`,
+          );
           continue;
         }
 
-        const fullMsg = await msgRes.json();
+        const listData = (await listRes.json()) as {
+          messages?: Array<{ id: string; threadId: string }>;
+        };
+        messages = listData.messages || [];
+      }
+
+      if (nextHistoryId) {
+        accountHistoryIdMap.set(accountKey, nextHistoryId);
+      }
+
+      totalProcessed += messages.length;
+
+      const unexaminedStubs = messages.filter(
+        (m: { id: string }) => !processedServerMessageIds.has(m.id),
+      );
+
+      let newMessagesToFetch: Array<{ id: string; threadId: string }> = [];
+      if (unexaminedStubs.length > 0) {
+        // Single batched check in database instead of N sequential queries
+        const stubIds = unexaminedStubs.map((m: { id: string }) => m.id);
+        const { data: existingRows } = await supabase
+          .from("email_messages")
+          .select("gmail_message_id")
+          .in("gmail_message_id", stubIds);
+
+        const existingSet = new Set(
+          (existingRows || []).map((r: { gmail_message_id: string }) => r.gmail_message_id),
+        );
+        for (const id of stubIds) {
+          if (existingSet.has(id)) {
+            processedServerMessageIds.add(id);
+          }
+        }
+
+        newMessagesToFetch = unexaminedStubs.filter((m: { id: string }) => !existingSet.has(m.id));
+      }
+
+      // Fetch new message details concurrently in batches of 4 for rapid turnaround
+      const fetchedDetails: Array<{
+        msgStub: { id: string; threadId: string };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        fullMsg: any;
+      }> = [];
+
+      for (let i = 0; i < newMessagesToFetch.length; i += 4) {
+        const chunk = newMessagesToFetch.slice(i, i + 4);
+        const chunkResults = await Promise.all(
+          chunk.map(async (msgStub) => {
+            try {
+              let msgRes = await fetch(
+                `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgStub.id}?format=full`,
+                {
+                  headers: { Authorization: `Bearer ${token}` },
+                  signal: AbortSignal.timeout(10000),
+                },
+              );
+
+              if (!msgRes.ok && msgRes.status === 401 && conn.id !== "direct-token") {
+                const refreshed = await getOrRefreshActiveGmailConnection(conn.user_id, true);
+                if (refreshed?.connection?.access_token) {
+                  token = refreshed.connection.access_token;
+                  msgRes = await fetch(
+                    `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgStub.id}?format=full`,
+                    {
+                      headers: { Authorization: `Bearer ${token}` },
+                      signal: AbortSignal.timeout(10000),
+                    },
+                  );
+                }
+              }
+
+              if (!msgRes.ok) {
+                if (msgRes.status === 403 || msgRes.status === 429) {
+                  quotaCooldownUntil = Date.now() + 30000;
+                }
+                return null;
+              }
+
+              const fullMsg = await msgRes.json();
+              return { msgStub, fullMsg };
+            } catch {
+              return null;
+            }
+          }),
+        );
+
+        for (const item of chunkResults) {
+          if (item) fetchedDetails.push(item);
+        }
+      }
+
+      for (const { msgStub, fullMsg } of fetchedDetails) {
         const headers: Array<{ name: string; value: string }> = fullMsg.payload?.headers || [];
         const getHeader = (name: string) =>
           headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || "";
@@ -602,12 +800,20 @@ export async function executeServerGmailSync(
             `[ServerGmailSync] 📎 Detected ${extracted.attachments.length} attachment(s) for message ${msgStub.id}. Securely retrieving attachment payload(s).`,
           );
           for (const att of extracted.attachments) {
+            // Avoid buffering massive attachments (> 10 MB) into background sync memory
+            if (att.size && att.size > 10 * 1024 * 1024) {
+              console.log(
+                `[ServerGmailSync] Skipping inline download for large attachment ${att.filename} (${att.size} bytes).`,
+              );
+              continue;
+            }
             if (att.attachmentId && !att.data) {
               try {
                 const attRes = await fetch(
                   `https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgStub.id}/attachments/${att.attachmentId}`,
                   {
                     headers: { Authorization: `Bearer ${token}` },
+                    signal: AbortSignal.timeout(10000),
                   },
                 );
                 if (attRes.ok) {
@@ -626,13 +832,14 @@ export async function executeServerGmailSync(
           }
         }
 
+        const db = getServerSupabaseClient() || supabase;
         const snippet = fullMsg.snippet || "";
-        const body = extracted.text || snippet;
+        const htmlFallbackText = extracted.html ? stripHtmlToText(extracted.html) : "";
+        const body = (extracted.text && extracted.text.trim()) || htmlFallbackText || snippet;
         const bodyHtml = extracted.html || (body ? body.replace(/\n/g, "<br/>") : null);
 
-        // Step 3: Ensure Email Thread exists in Supabase
-        // Run initial matcher to resolve booking and forwarder
-        const matchResult = await executeMovementForwarderMatch(supabase, {
+        // Step 3: Booking-only filter & Movement/Forwarder matching
+        const matchResult = await executeMovementForwarderMatch(db, {
           gmailThreadId: msgStub.threadId,
           gmailMessageId: msgStub.id,
           inReplyTo,
@@ -646,11 +853,80 @@ export async function executeServerGmailSync(
           userId: accountUserId,
         });
 
+        // Check if Gmail thread already maps to a tracked booking thread in email_threads
+        let threadHasBooking = false;
+        if (msgStub.threadId) {
+          const { data: trackedThread } = await db
+            .from("email_threads")
+            .select("id, booking_id")
+            .eq("gmail_thread_id", msgStub.threadId)
+            .maybeSingle();
+          if (trackedThread?.booking_id) {
+            threadHasBooking = true;
+          }
+        }
+
+        // Check if sender belongs to a registered forwarder, buyer, or supplier (30s cached)
+        let isKnownPartner = Boolean(matchResult.forwarderId);
+        if (!isKnownPartner && parsedFrom.email) {
+          const cleanSender = parsedFrom.email.trim().toLowerCase();
+          const senderDomain = extractDomain(cleanSender);
+          const partnerDir = await getCachedPartnerDirectory(db);
+
+          if (partnerDir.emails.has(cleanSender)) {
+            isKnownPartner = true;
+          } else if (senderDomain) {
+            const publicDomains = new Set([
+              "gmail.com",
+              "googlemail.com",
+              "yahoo.com",
+              "hotmail.com",
+              "outlook.com",
+              "icloud.com",
+              "aol.com",
+              "mail.com",
+              "zoho.com",
+              "proton.me",
+              "protonmail.com",
+            ]);
+            if (!publicDomains.has(senderDomain) && partnerDir.domains.has(senderDomain)) {
+              isKnownPartner = true;
+            }
+          }
+        }
+
+        const bookingCheck = isBookingRelatedEmail({
+          subject,
+          body,
+          snippet,
+          fromEmail: parsedFrom.email,
+          fromName: parsedFrom.name,
+          toEmail: parsedTo.email || accountEmail,
+          bookingId: matchResult.bookingId,
+          movementId: matchResult.movementId,
+          movementNumber: matchResult.movementNumber,
+          bookingReference: matchResult.bookingReference,
+          forwarderId: matchResult.forwarderId,
+          matchStatus: matchResult.matchStatus,
+          threadHasBooking,
+          isKnownPartner,
+          attachments: extracted.attachments || [],
+        });
+
+        if (!bookingCheck.isBookingEmail) {
+          console.log(
+            `[ServerGmailSync] ⏭️ Skipping non-booking email "${subject}" from ${parsedFrom.email}: ${bookingCheck.reason}`,
+          );
+          processedServerMessageIds.add(msgStub.id);
+          continue;
+        }
+
         const matchedMovementId = matchResult.movementId;
-        const matchedMovementNumber = matchResult.movementNumber;
+        const matchedMovementNumber =
+          matchResult.movementNumber || bookingCheck.extractedReference || null;
         const matchedForwarderId = matchResult.forwarderId;
 
-        const threadId = await ensureServerEmailThread(supabase, {
+        const threadId = await ensureServerEmailThread(db, {
           gmailThreadId: msgStub.threadId,
           subject,
           snippet,
@@ -675,7 +951,7 @@ export async function executeServerGmailSync(
           body: body,
           gmail_message_id: msgStub.id,
           gmail_thread_id: msgStub.threadId,
-          email_type: "BOOKING_REPLY",
+          email_type: bookingCheck.detectedType,
           received_at: receivedAt,
           created_at: nowIso,
           movement_number: matchedMovementNumber,
@@ -814,7 +1090,7 @@ export async function executeServerGmailSync(
         // 4. Update Booking/Movement -> CONFIRMED
         // 5. Notification Center -> "Booking Confirmed"
         // 6. Requests Page & Dashboard update
-        const replyResult = await processIncomingEmailReply(supabase, {
+        const replyResult = await processIncomingEmailReply(db, {
           emailMessageId: insertedMsg.id,
           gmailThreadId: msgStub.threadId,
           gmailMessageId: msgStub.id,
@@ -835,20 +1111,70 @@ export async function executeServerGmailSync(
 
         const confirmationResult = replyResult.confirmationResult;
         const matchResultFromReply = replyResult.matchResult;
+        const resolvedMovementNumber = replyResult.movementNumber || matchedMovementNumber || null;
+        const resolvedBookingId = replyResult.bookingId || matchedBookingId || null;
 
         processedDetails.push({
           id: msgStub.id,
           threadId: msgStub.threadId,
           subject,
           from: parsedFrom.email,
-          movementNumber: replyResult.movementNumber || matchedMovementNumber,
-          matchedBookingId: replyResult.bookingId || matchedBookingId,
+          movementNumber: resolvedMovementNumber,
+          matchedBookingId: resolvedBookingId,
           matchStatus: matchResultFromReply.matchStatus,
           matchReason: matchResultFromReply.matchReason,
           confirmationStatus: confirmationResult.confirmationStatus,
           confirmationConfidence: confirmationResult.confidence,
           confirmationReason: confirmationResult.reason,
           actionTaken: replyResult.actionTaken,
+        });
+
+        // Broadcast instantly to all open browser clients via SSE
+        publishEmailStreamEvent("email:new", {
+          bookingId: resolvedBookingId,
+          movementNumber: resolvedMovementNumber,
+          actionTaken: replyResult.actionTaken,
+          confirmationStatus: confirmationResult.confirmationStatus,
+          email: {
+            id: insertedMsg.id,
+            threadId: insertedMsg.thread_id || threadId || msgStub.threadId,
+            userId: accountUserId || undefined,
+            fromEmail: parsedFrom.email,
+            fromName: parsedFrom.name || matchResult.forwarderName || parsedFrom.email,
+            toEmail: parsedTo.email || accountEmail,
+            toName: parsedTo.name || "Nashmia Operations",
+            subject,
+            body,
+            bodyHtml,
+            snippet: snippet || body.slice(0, 140),
+            emailType:
+              confirmationResult.confirmationStatus === "CONFIRMED"
+                ? "BOOKING_CONFIRMATION"
+                : bookingCheck.detectedType,
+            status: "SENT",
+            direction: "inbound",
+            gmailMessageId: msgStub.id,
+            gmailThreadId: msgStub.threadId,
+            bookingId: resolvedBookingId,
+            bookingReference: resolvedMovementNumber,
+            movementNumber: resolvedMovementNumber,
+            forwarderId: safeUuid(matchedForwarderId),
+            createdAt: receivedAt,
+            updatedAt: receivedAt,
+            sentAt: receivedAt,
+            attachments: (extracted.attachments || []).map((att) => ({
+              name: att.filename,
+              filename: att.filename,
+              size: att.size,
+              mimeType: att.mimeType,
+              attachmentId: att.attachmentId,
+              gmailMessageId: msgStub.id,
+            })),
+            confirmationStatus: confirmationResult.confirmationStatus,
+            confirmationConfidence: confirmationResult.confidence,
+            confirmationReason: confirmationResult.reason,
+            confirmationDetectedBy: confirmationResult.detectedBy,
+          },
         });
 
         // Add timeline entries
@@ -896,8 +1222,14 @@ export async function executeServerGmailSync(
         }
       }
 
-      // Update connection sync timestamp
-      if (conn.id !== "direct-token") {
+      // Throttle idle DB heartbeat updates to once every 25s, or immediately when new messages arrived
+      const nowMs = Date.now();
+      const lastWriteMs = accountLastSyncWriteMs.get(accountKey) || 0;
+      if (
+        conn.id !== "direct-token" &&
+        (fetchedDetails.length > 0 || nowMs - lastWriteMs >= 25000)
+      ) {
+        accountLastSyncWriteMs.set(accountKey, nowMs);
         await supabase
           .from("gmail_connections")
           .update({
@@ -915,6 +1247,13 @@ export async function executeServerGmailSync(
     totalProcessed,
     totalNewMessages,
   });
+
+  if (totalNewMessages > 0) {
+    publishEmailStreamEvent("email:sync", {
+      newMessages: totalNewMessages,
+      syncedAt: new Date().toISOString(),
+    });
+  }
 
   return {
     success: true,

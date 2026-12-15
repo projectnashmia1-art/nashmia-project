@@ -3,6 +3,12 @@ import "./lib/error-capture.ts";
 import { consumeLastCapturedError } from "./lib/error-capture.ts";
 import { renderErrorPage } from "./lib/error-page.ts";
 import { executeServerGmailSync, ensureServerEmailThread } from "./lib/server-gmail-sync.ts";
+import {
+  subscribeEmailStream,
+  publishEmailStreamEvent,
+  getCurrentEmailEventSeq,
+  waitForEmailEvents,
+} from "./lib/email-sse-hub.ts";
 import { detectForwarderConfirmation } from "./lib/forwarder-confirmation-detector.ts";
 import { processAutomaticMovementConfirmation } from "./lib/movement-confirmation-engine.ts";
 import { processIncomingEmailReply } from "./lib/incoming-reply-processor.ts";
@@ -21,9 +27,12 @@ import {
 import {
   saveCutOffDataToDatabase,
   getCutOffDataFromDatabase,
+  parseCutOffToDate,
+  normalizeCutoffType,
 } from "./lib/movement-cutoff-service.ts";
 import { INITIAL_FILES, type DriveFile } from "./components/nashmia/documents/documents-data.ts";
-import { supabase } from "./lib/supabase.ts";
+import { supabase, getServerSupabaseClient } from "./lib/supabase.ts";
+import { createLogisticsNotification } from "./lib/notification-service.ts";
 import {
   safeInsertNotification,
   normalizeBookingStatus,
@@ -42,6 +51,7 @@ import {
   saveDirectConnection,
   disconnectGmailConnection,
   sendEmailViaServerHandler,
+  resolveGoogleCredentials,
 } from "./lib/server-gmail-token.ts";
 import { googleOAuth2GmailService } from "./lib/google-oauth-gmail.service.ts";
 import {
@@ -57,6 +67,7 @@ import {
 } from "./lib/tracking-adapter.ts";
 import { handleQuotationsApiRequest } from "./lib/api-quotations-router.ts";
 import { handleUserManagementApiRequest } from "./lib/api-users-router.ts";
+import { isBookingRelatedEmail, validateOutboundBookingEmail } from "./lib/booking-email-filter.ts";
 
 import { createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
 
@@ -102,18 +113,28 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // with fast, reliable background polling and immediate persistence to Supabase
 let backendSyncTimer: ReturnType<typeof setInterval> | null = null;
 let isSyncRunning = false;
+let consecutiveDrainCount = 0;
+const MAX_CONSECUTIVE_DRAINS = 3;
 
-export async function triggerImmediateServerSync(maxResults = 25) {
+export async function triggerImmediateServerSync(maxResults = 25, forceFullList = false) {
   if (isSyncRunning) return;
   isSyncRunning = true;
   try {
-    const result = await executeServerGmailSync({ maxResults });
+    const result = await executeServerGmailSync({ maxResults, forceFullList });
     if (result && (result.newMessages || 0) > 0) {
-      // Drain any queued messages immediately
-      setTimeout(() => void triggerImmediateServerSync(maxResults), 1000);
+      consecutiveDrainCount++;
+      if (consecutiveDrainCount <= MAX_CONSECUTIVE_DRAINS) {
+        // Drain queued messages immediately
+        setTimeout(() => void triggerImmediateServerSync(maxResults, forceFullList), 400);
+      } else {
+        consecutiveDrainCount = 0; // reset for next periodic interval
+      }
+    } else {
+      consecutiveDrainCount = 0;
     }
   } catch (err) {
     console.warn("[BackgroundSyncWorker] Immediate sync notice:", err);
+    consecutiveDrainCount = 0;
   } finally {
     isSyncRunning = false;
   }
@@ -126,14 +147,162 @@ function startBackgroundSyncWorker() {
     await triggerImmediateServerSync(25);
   };
 
-  // Defer initial run until after startup (15000ms) so cold boot prioritizes client requests
-  setTimeout(runSync, 15000);
-  // Recurring interval every 30 seconds (30000ms) to maintain fresh sync without overloading CPU/DB
-  backendSyncTimer = setInterval(runSync, 30000);
+  // Start syncing shortly after boot (1500ms) so incoming emails never wait 15s
+  setTimeout(runSync, 1500);
+  // Fast 2.5-second incremental sync using lightweight Gmail history.list
+  backendSyncTimer = setInterval(runSync, 2500);
 }
 
 // Start worker immediately on server load
 startBackgroundSyncWorker();
+
+// Background Cut-off 48h Reminder Worker
+// Scans active bookings for approaching deadlines (Cargo/CY, SI, VGM, Documentation)
+// within the next 48 hours and creates reliable notifications in Supabase.
+let cutOffReminderTimer: ReturnType<typeof setInterval> | null = null;
+let isReminderRunning = false;
+const sentReminderSignatures = new Map<string, number>();
+
+export async function evaluateAndDispatchServerCutOffReminders() {
+  if (isReminderRunning) return { evaluated: 0, remindersDispatched: 0 };
+  isReminderRunning = true;
+  let evaluated = 0;
+  let remindersDispatched = 0;
+
+  try {
+    const db = getServerSupabaseClient() || supabase;
+    const now = Date.now();
+    const fortyEightHoursMs = 48 * 60 * 60 * 1000;
+    const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+    // Fetch active bookings
+    const { data: bookings, error } = await db
+      .from("bookings")
+      .select(
+        "id, movement_number, booking_reference, status, cut_off_dates, cut_off_deadlines, confirmation_details, user_id, etd",
+      )
+      .limit(100);
+
+    if (error || !bookings) {
+      return { evaluated: 0, remindersDispatched: 0 };
+    }
+
+    evaluated = bookings.length;
+
+    for (const b of bookings) {
+      const movementRef = b.movement_number || b.booking_reference || "";
+      if (!movementRef) continue;
+
+      const cutOffs = (b.cut_off_dates as Record<string, unknown>) || {};
+      const deadlines = Array.isArray(b.cut_off_deadlines)
+        ? (b.cut_off_deadlines as Array<Record<string, unknown>>)
+        : Array.isArray(cutOffs.deadlines)
+          ? (cutOffs.deadlines as Array<Record<string, unknown>>)
+          : [];
+
+      // Collect all candidate deadlines
+      const candidateList: Array<{ type: string; dateStr: string }> = [];
+
+      for (const d of deadlines) {
+        const dType = (d.type || d.cutoffType || "Terminal / Documentation") as string;
+        const dDate = (d.dateTime || d.cutoffDate || d.date || d.cutoff_date) as string;
+        if (dDate && typeof dDate === "string") {
+          candidateList.push({ type: dType, dateStr: dDate });
+        }
+      }
+
+      // Also check specific fields
+      if (cutOffs.cargoCutoff && typeof cutOffs.cargoCutoff === "string") {
+        candidateList.push({ type: "Cargo Cut-off", dateStr: cutOffs.cargoCutoff });
+      }
+      if (cutOffs.cyCutoff && typeof cutOffs.cyCutoff === "string") {
+        candidateList.push({ type: "CY Cut-off", dateStr: cutOffs.cyCutoff });
+      }
+      if (cutOffs.siCutoff && typeof cutOffs.siCutoff === "string") {
+        candidateList.push({ type: "Shipping Instruction Cut-off", dateStr: cutOffs.siCutoff });
+      }
+      if (cutOffs.vgmCutoff && typeof cutOffs.vgmCutoff === "string") {
+        candidateList.push({ type: "VGM Cut-off", dateStr: cutOffs.vgmCutoff });
+      }
+      if (cutOffs.docCutoff && typeof cutOffs.docCutoff === "string") {
+        candidateList.push({ type: "Documentation Cut-off", dateStr: cutOffs.docCutoff });
+      }
+      if (cutOffs.gateCutoff && typeof cutOffs.gateCutoff === "string") {
+        candidateList.push({ type: "Gate Cut-off", dateStr: cutOffs.gateCutoff });
+      }
+
+      for (const item of candidateList) {
+        const parsedDate = parseCutOffToDate(item.dateStr);
+        const itemTime = parsedDate ? parsedDate.getTime() : new Date(item.dateStr).getTime();
+        if (isNaN(itemTime)) continue;
+
+        const diff = itemTime - now;
+        // Check if deadline is approaching within 48h (and not past by more than 2h)
+        if (diff > -2 * 60 * 60 * 1000 && diff <= fortyEightHoursMs) {
+          const sig = `${b.id || movementRef}_${normalizeCutoffType(item.type)}_${item.dateStr}`;
+          const lastSent = sentReminderSignatures.get(sig);
+
+          // Deduplicate in-memory AND persistently in Supabase notifications within 24 hours
+          if (!lastSent || now - lastSent > twentyFourHoursMs) {
+            let alreadyNotifiedInDb = false;
+            try {
+              const sinceIso = new Date(now - twentyFourHoursMs).toISOString();
+              const { data: recentNotifs } = await db
+                .from("notifications")
+                .select("id, message, title, created_at")
+                .gte("created_at", sinceIso)
+                .ilike("message", `%${movementRef}%`)
+                .ilike("message", `%${item.type}%`)
+                .limit(1);
+              if (recentNotifs && recentNotifs.length > 0) {
+                alreadyNotifiedInDb = true;
+              }
+            } catch {
+              // ignore DB check error and use in-memory signature guard
+            }
+
+            sentReminderSignatures.set(sig, now);
+            if (alreadyNotifiedInDb) continue;
+
+            const hoursLeft = Math.max(0, Math.round(diff / (1000 * 60 * 60)));
+            const hoursText = hoursLeft === 0 ? "due today" : `in ~${hoursLeft} hours`;
+
+            await createLogisticsNotification({
+              eventType: "CUTOFF_REMINDER",
+              movementNumber: movementRef,
+              bookingId: b.id,
+              userId: b.user_id,
+              cutoffType: item.type,
+              cutoffDeadline: `${item.dateStr} (${hoursText})`,
+              linkUrl: `/movements?ref=${encodeURIComponent(movementRef)}&openDrawer=true&tab=cutoffs`,
+            });
+
+            remindersDispatched++;
+            console.log(
+              `[CutOffReminderWorker] ⏰ Dispatched 48h Cut-off reminder for Movement ${movementRef} (${item.type}: ${item.dateStr})`,
+            );
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[CutOffReminderWorker] Notice running reminder evaluation:", err);
+  } finally {
+    isReminderRunning = false;
+  }
+
+  return { evaluated, remindersDispatched };
+}
+
+function startCutOffReminderWorker() {
+  if (cutOffReminderTimer) return;
+  // Initial check after 8 seconds of server startup
+  setTimeout(() => void evaluateAndDispatchServerCutOffReminders(), 8000);
+  // Recurring check every 60 seconds
+  cutOffReminderTimer = setInterval(() => void evaluateAndDispatchServerCutOffReminders(), 60000);
+}
+
+startCutOffReminderWorker();
 
 // In-memory server-side SWR cache for bookings & metrics across all requests
 interface ServerBookingRecord {
@@ -169,12 +338,85 @@ interface ServerBookingRecord {
 
 let serverBookingsCache: ServerBookingRecord[] = [];
 let serverBookingsCacheTs = 0;
-const SERVER_CACHE_TTL_MS = 15000;
+const SERVER_CACHE_TTL_MS = 60000;
+
+let serverMetricsCache: unknown = null;
+let serverMetricsCacheTs = 0;
+const SERVER_METRICS_CACHE_TTL_MS = 60000;
 
 function invalidateBookingsCache(): void {
   serverBookingsCache = [];
   serverBookingsCacheTs = 0;
+  serverMetricsCache = null;
+  serverMetricsCacheTs = 0;
 }
+
+// Background startup cache warmup: pre-populates bookings into memory so initial page loads in <5ms
+export async function warmupBookingsCache(): Promise<void> {
+  try {
+    const { data: bData, error: bErr } = await supabase
+      .from("bookings")
+      .select(
+        `
+        id,
+        movement_number,
+        booking_reference,
+        reference,
+        status,
+        movement_status,
+        is_movement_confirmed,
+        confirmation_status,
+        confirmed_at,
+        confirmed_by,
+        total_freight,
+        rate_amount,
+        currency,
+        origin,
+        destination,
+        pol_name,
+        pod_name,
+        vessel_name,
+        voyage_number,
+        container_count,
+        container_type,
+        container_size,
+        product_description,
+        etd,
+        eta,
+        booking_date,
+        loading_date,
+        cut_off_dates,
+        cut_off_deadlines,
+        confirmation_details,
+        created_at,
+        updated_at,
+        buyer_id,
+        supplier_id,
+        forwarder_id,
+        buyer:buyers(id, name, company_name, consignee, contact_person, email, phone, country),
+        supplier:suppliers(id, name, company_name, contact_person, email, phone, country),
+        forwarder:forwarders(id, name, company_name, contact_person, email, phone, code),
+        containers:booking_containers(id, booking_id, container_number, seal_number, container_size, container_type, weight, weight_unit, status),
+        events:booking_events(id, booking_id, container_id, event_type, title, description, location, occurred_at)
+      `,
+      )
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    if (bData && Array.isArray(bData) && bData.length > 0) {
+      serverBookingsCache = bData as unknown as ServerBookingRecord[];
+      serverBookingsCacheTs = Date.now();
+      console.log(
+        `[Server Warmup] ⚡ Pre-warmed server bookings cache with ${serverBookingsCache.length} records.`,
+      );
+    }
+  } catch (wErr) {
+    console.warn("[Server Warmup] Notice during cache warmup:", wErr);
+  }
+}
+
+// Warm up immediately after cold boot
+setTimeout(() => void warmupBookingsCache(), 500);
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
@@ -191,6 +433,42 @@ export default {
         return new Response(JSON.stringify({ status: "ok" }), {
           status: 200,
           headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Instant-Resolve Long-Poll Endpoint for Real-Time Email Push (<15ms push latency)
+      if (url.pathname === "/api/emails/live-events" && request.method === "GET") {
+        const isInit = url.searchParams.get("init") === "1";
+        const sinceSeqParam = url.searchParams.get("sinceSeq");
+        const parsedSeq = sinceSeqParam ? parseInt(sinceSeqParam, 10) : NaN;
+
+        if (isInit || isNaN(parsedSeq)) {
+          // Immediately trigger a non-blocking Gmail check on first attach
+          void triggerImmediateServerSync(15);
+          return new Response(
+            JSON.stringify({
+              seq: getCurrentEmailEventSeq(),
+              events: [],
+            }),
+            {
+              status: 200,
+              headers: {
+                ...apiCorsHeaders,
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store, no-cache",
+              },
+            },
+          );
+        }
+
+        const result = await waitForEmailEvents(parsedSeq, 15000, request.signal);
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: {
+            ...apiCorsHeaders,
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store, no-cache",
+          },
         });
       }
 
@@ -423,6 +701,66 @@ export default {
           },
         ];
 
+        const nowMs = Date.now();
+        const fortyEightHoursMs = 48 * 60 * 60 * 1000;
+        let cutoffsApproaching48hCount = 0;
+
+        for (const b of uniqueBookings) {
+          const cutOffs = (b.cut_off_dates as Record<string, unknown>) || {};
+          const deadlines = Array.isArray(b.cut_off_deadlines)
+            ? (b.cut_off_deadlines as Array<Record<string, unknown>>)
+            : Array.isArray(cutOffs.deadlines)
+              ? (cutOffs.deadlines as Array<Record<string, unknown>>)
+              : [];
+
+          let hasApproaching = false;
+          for (const d of deadlines) {
+            const rawDate = d.dateTime || d.cutoffDate || d.date || d.cutoff_date;
+            if (rawDate && typeof rawDate === "string") {
+              const parsed = parseCutOffToDate(rawDate);
+              const dt = parsed ? parsed.getTime() : new Date(rawDate).getTime();
+              if (!isNaN(dt)) {
+                const diff = dt - nowMs;
+                if (diff > -24 * 60 * 60 * 1000 && diff <= fortyEightHoursMs) {
+                  hasApproaching = true;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (!hasApproaching) {
+            const directDates = [
+              cutOffs.cutoffDate,
+              cutOffs.cargoCutoff,
+              cutOffs.cyCutoff,
+              cutOffs.siCutoff,
+              cutOffs.vgmCutoff,
+              cutOffs.docCutoff,
+              cutOffs.portCutoff,
+              cutOffs.gateCutoff,
+              b.etd,
+            ];
+            for (const d of directDates) {
+              if (d && typeof d === "string") {
+                const parsed = parseCutOffToDate(d);
+                const dt = parsed ? parsed.getTime() : new Date(d).getTime();
+                if (!isNaN(dt)) {
+                  const diff = dt - nowMs;
+                  if (diff > -24 * 60 * 60 * 1000 && diff <= fortyEightHoursMs) {
+                    hasApproaching = true;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+
+          if (hasApproaching) {
+            cutoffsApproaching48hCount += 1;
+          }
+        }
+
         const attention = [
           {
             icon: "ClipboardList",
@@ -433,8 +771,8 @@ export default {
           {
             icon: "Timer",
             label: "Cut-offs approaching within 48h",
-            count: 0,
-            to: "/requests",
+            count: cutoffsApproaching48hCount,
+            to: "/movements?tab=cutoffs",
           },
           {
             icon: "AlertTriangle",
@@ -508,6 +846,13 @@ export default {
 
       // Live Dashboard Metrics API (Connects with Supabase backend with resilient caching & timeout)
       if (url.pathname === "/api/dashboard/metrics" && request.method === "GET") {
+        if (serverMetricsCache && Date.now() - serverMetricsCacheTs < SERVER_METRICS_CACHE_TTL_MS) {
+          return new Response(JSON.stringify(serverMetricsCache), {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
         try {
           // Attempt to fetch from Supabase with a 3.5s timeout
           const dbResult = await withDbTimeout(
@@ -598,17 +943,18 @@ export default {
             totalForwarders,
           );
 
-          return new Response(
-            JSON.stringify({
-              success: true,
-              ...metrics,
-              fromCache: !dbResult?.data,
-            }),
-            {
-              status: 200,
-              headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
-            },
-          );
+          const responsePayload = {
+            success: true,
+            ...metrics,
+            fromCache: !dbResult?.data,
+          };
+          serverMetricsCache = responsePayload;
+          serverMetricsCacheTs = Date.now();
+
+          return new Response(JSON.stringify(responsePayload), {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
         } catch (err: unknown) {
           console.warn("[Server API /api/dashboard/metrics] Handled fallback:", err);
           const metrics = computeMetricsFromBookings(inMemoryBookings);
@@ -626,6 +972,39 @@ export default {
         }
       }
 
+      // Invalidate server bookings cache on new booking creation or mutation
+      if (url.pathname === "/api/bookings/invalidate" && request.method === "POST") {
+        try {
+          invalidateBookingsCache();
+          const body = (await request.json().catch(() => ({}))) as {
+            booking?: ServerBookingRecord;
+          };
+          if (body?.booking && typeof body.booking === "object") {
+            const b = body.booking;
+            const existingIdx = inMemoryBookings.findIndex(
+              (x) =>
+                (b.id && x.id === b.id) ||
+                (b.movement_number && x.movement_number === b.movement_number) ||
+                (b.booking_reference && x.booking_reference === b.booking_reference),
+            );
+            if (existingIdx >= 0) {
+              inMemoryBookings[existingIdx] = { ...inMemoryBookings[existingIdx], ...b };
+            } else {
+              inMemoryBookings.unshift(b);
+            }
+          }
+          return new Response(JSON.stringify({ success: true, invalidated: true }), {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        } catch {
+          return new Response(JSON.stringify({ success: true }), {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
+
       // Live Bookings Fetch API (Connects with Supabase backend with resilient caching & timeout)
       if (url.pathname === "/api/bookings" && request.method === "GET") {
         try {
@@ -634,13 +1013,13 @@ export default {
           const safeLimit = isNaN(limitParam) || limitParam <= 0 ? 500 : Math.min(limitParam, 1000);
           const safeOffset = isNaN(offsetParam) || offsetParam < 0 ? 0 : offsetParam;
 
-          // Fast SWR Cache Return: Respond in sub-5ms if fresh data is in server memory
+          // Fast SWR Cache Return: Respond in sub-5ms if data is in server memory
           const isDefaultFetch = safeOffset === 0 && safeLimit >= 500;
-          if (
-            isDefaultFetch &&
-            serverBookingsCache.length > 0 &&
-            Date.now() - serverBookingsCacheTs < SERVER_CACHE_TTL_MS
-          ) {
+          if (isDefaultFetch && serverBookingsCache.length > 0) {
+            // If cache is older than TTL, re-validate in background without blocking current user
+            if (Date.now() - serverBookingsCacheTs >= SERVER_CACHE_TTL_MS) {
+              setTimeout(() => void warmupBookingsCache(), 20);
+            }
             return new Response(
               JSON.stringify({
                 success: true,
@@ -703,7 +1082,7 @@ export default {
               )
               .order("created_at", { ascending: false })
               .range(safeOffset, safeOffset + safeLimit - 1),
-            12000,
+            3500,
           );
 
           if (dbResult?.data && Array.isArray(dbResult.data)) {
@@ -789,14 +1168,41 @@ export default {
             );
           }
 
+          // Resilient fallback query without relational joins
+          try {
+            const { data: fastData } = await supabase
+              .from("bookings")
+              .select("*")
+              .order("created_at", { ascending: false })
+              .limit(100);
+
+            if (fastData && fastData.length > 0) {
+              serverBookingsCache = fastData as unknown as ServerBookingRecord[];
+              serverBookingsCacheTs = Date.now();
+              return new Response(
+                JSON.stringify({
+                  success: true,
+                  bookings: fastData,
+                  fromCache: true,
+                }),
+                {
+                  status: 200,
+                  headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+                },
+              );
+            }
+          } catch {
+            // ignore
+          }
+
           return new Response(
             JSON.stringify({
-              success: false,
-              error: errorMsg,
+              success: true,
               bookings: [],
+              warning: errorMsg,
             }),
             {
-              status: 503,
+              status: 200,
               headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
             },
           );
@@ -920,6 +1326,8 @@ export default {
             console.warn("[Server API /api/bookings/approve] Supabase update warning:", dbErr);
           }
 
+          invalidateBookingsCache();
+
           // 3. Insert notification in background safely
           try {
             void safeInsertNotification({
@@ -1025,6 +1433,8 @@ export default {
           } catch (dbErr) {
             console.warn("[Server API /api/bookings/update] DB notice:", dbErr);
           }
+
+          invalidateBookingsCache();
 
           return new Response(JSON.stringify({ success: true, booking: dbRecord || target }), {
             status: 200,
@@ -1272,6 +1682,22 @@ export default {
         }
       }
 
+      // Expose unified Google OAuth Client ID (never exposes client_secret or tokens)
+      if (url.pathname === "/api/gmail/oauth-config" && request.method === "GET") {
+        const { clientId } = resolveGoogleCredentials();
+        return new Response(
+          JSON.stringify({
+            success: true,
+            clientId,
+            isConfigured: Boolean(clientId),
+          }),
+          {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
       // Check Active Gmail Connection & Auto-refresh Expired Access Tokens
       if (
         url.pathname === "/api/gmail/connection-status" &&
@@ -1296,11 +1722,7 @@ export default {
             forceRefresh,
           );
 
-          if (
-            !connection ||
-            connection.status === "disconnected" ||
-            connection.status === "expired"
-          ) {
+          if (!connection || connection.status === "disconnected") {
             return new Response(
               JSON.stringify({
                 isConnected: false,
@@ -1469,11 +1891,12 @@ export default {
         );
       }
 
-      // Secure Server-Side Gmail Send Email Endpoint
+      // Secure Server-Side Gmail Send Email Endpoint (Booking Emails Only)
       if (
         (url.pathname === "/api/gmail/send-email" ||
           url.pathname === "/api/gmail/send" ||
-          url.pathname === "/api/emails/send") &&
+          url.pathname === "/api/emails/send" ||
+          url.pathname === "/api/gmail/send-booking") &&
         request.method === "POST"
       ) {
         try {
@@ -1488,15 +1911,66 @@ export default {
             body?: string;
             bodyHtml?: string;
             bookingId?: string | null;
+            movementNumber?: string | null;
+            bookingReference?: string | null;
+            reference?: string | null;
+            forwarderId?: string | null;
+            emailType?: string | null;
             userId?: string | null;
             accessToken?: string | null;
             threadId?: string | null;
+            gmailThreadId?: string | null;
           };
 
           const recipient = body.to;
           if (!recipient) {
             return new Response(
               JSON.stringify({ success: false, error: "Recipient email (to) is required." }),
+              {
+                status: 400,
+                headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+              },
+            );
+          }
+
+          // Check whether the referenced thread belongs to an existing booking thread
+          let threadHasBooking = false;
+          const lookupThreadId = body.gmailThreadId || body.threadId;
+          if (lookupThreadId) {
+            try {
+              const { data: trackedThread } = await dbUntyped
+                .from("email_threads")
+                .select("id, booking_id")
+                .or(`gmail_thread_id.eq.${lookupThreadId},id.eq.${lookupThreadId}`)
+                .maybeSingle();
+              if (trackedThread?.booking_id) {
+                threadHasBooking = true;
+              }
+            } catch {
+              // ignore non-UUID lookup errors on id
+            }
+          }
+
+          const outboundValidation = validateOutboundBookingEmail({
+            toEmail: recipient,
+            subject: body.subject || "",
+            body: body.body || "",
+            emailType: body.emailType,
+            bookingId: body.bookingId,
+            movementNumber: body.movementNumber || body.bookingReference || body.reference,
+            bookingReference: body.bookingReference || body.reference,
+            forwarderId: body.forwarderId,
+            threadId: body.threadId,
+            gmailThreadId: body.gmailThreadId,
+            threadHasBooking,
+          });
+
+          if (!outboundValidation.valid) {
+            return new Response(
+              JSON.stringify({
+                success: false,
+                error: outboundValidation.reason || "Only booking-related emails can be sent.",
+              }),
               {
                 status: 400,
                 headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
@@ -1526,7 +2000,53 @@ export default {
             body: body.body || "",
             bodyHtml: body.bodyHtml,
             bookingId: body.bookingId,
+            movementNumber: body.movementNumber || body.bookingReference || body.reference,
+            bookingReference: body.bookingReference || body.reference,
+            forwarderId: body.forwarderId,
+            threadId: body.threadId,
+            gmailThreadId: body.gmailThreadId,
+            emailType: body.emailType || outboundValidation.detectedType,
+            threadHasBooking,
           });
+
+          if (sendResult.success) {
+            const nowIso = new Date().toISOString();
+            const sentRef =
+              body.movementNumber ||
+              body.bookingReference ||
+              body.reference ||
+              outboundValidation.extractedReference ||
+              null;
+            publishEmailStreamEvent("email:sent", {
+              bookingId: body.bookingId || null,
+              movementNumber: sentRef,
+              email: {
+                id: sendResult.gmailMessageId || `sent-${Date.now()}`,
+                threadId: sendResult.gmailThreadId || body.threadId || `th-${Date.now()}`,
+                userId: body.userId || undefined,
+                fromEmail: body.from || "",
+                fromName: body.fromName || "Nashmia Logistics",
+                toEmail: recipient,
+                toName: body.toName || recipient,
+                subject: body.subject || "(No Subject)",
+                body: body.body || "",
+                bodyHtml: body.bodyHtml || null,
+                snippet: (body.body || "").slice(0, 140),
+                emailType: body.emailType || outboundValidation.detectedType,
+                status: "SENT",
+                direction: "outbound",
+                gmailMessageId: sendResult.gmailMessageId || null,
+                gmailThreadId: sendResult.gmailThreadId || body.gmailThreadId || null,
+                bookingId: body.bookingId || null,
+                bookingReference: sentRef,
+                movementNumber: sentRef,
+                forwarderId: body.forwarderId || null,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+                sentAt: nowIso,
+              },
+            });
+          }
 
           return new Response(JSON.stringify(sendResult), {
             status: sendResult.success ? 200 : 500,
@@ -1540,6 +2060,69 @@ export default {
             headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
           });
         }
+      }
+
+      // Real-Time Server-Sent Events Stream for Instant Email Delivery
+      if (url.pathname === "/api/emails/stream" && request.method === "GET") {
+        let unsubscribe: (() => void) | null = null;
+        let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+        const encoder = new TextEncoder();
+
+        const cleanup = () => {
+          if (heartbeatTimer) {
+            clearInterval(heartbeatTimer);
+            heartbeatTimer = null;
+          }
+          if (unsubscribe) {
+            unsubscribe();
+            unsubscribe = null;
+          }
+        };
+
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            unsubscribe = subscribeEmailStream(controller);
+            try {
+              controller.enqueue(
+                encoder.encode(
+                  `event: ready\ndata: ${JSON.stringify({ connectedAt: new Date().toISOString() })}\n\n`,
+                ),
+              );
+            } catch {
+              cleanup();
+              return;
+            }
+
+            // Trigger an immediate background sync check when a client attaches
+            void triggerImmediateServerSync(15);
+
+            heartbeatTimer = setInterval(() => {
+              try {
+                controller.enqueue(encoder.encode(": keepalive\n\n"));
+              } catch {
+                cleanup();
+              }
+            }, 20000);
+
+            if (request.signal) {
+              request.signal.addEventListener("abort", cleanup, { once: true });
+            }
+          },
+          cancel() {
+            cleanup();
+          },
+        });
+
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            ...apiCorsHeaders,
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+            "X-Accel-Buffering": "no",
+          },
+        });
       }
 
       // Secure Server-Side Gmail Reply Sync Endpoint
@@ -1652,8 +2235,11 @@ export default {
           // Fallback to active connection if no bearer token provided
           if (!accessToken) {
             const activeConn = await getOrRefreshActiveGmailConnection();
-            if (activeConn?.connection?.accessToken) {
-              accessToken = activeConn.connection.accessToken;
+            if (activeConn?.connection) {
+              accessToken =
+                activeConn.connection.access_token ||
+                (activeConn.connection as { accessToken?: string }).accessToken ||
+                "";
             }
           }
 
@@ -1677,12 +2263,46 @@ export default {
             pageToken: pageToken || undefined,
           });
 
+          // Enforce booking-only email filtering before returning Gmail emails to client
+          const fetchedThreadIds = Array.from(
+            new Set(emailResult.emails.map((e) => e.threadId).filter(Boolean)),
+          );
+          const bookingThreadSet = new Set<string>();
+          if (fetchedThreadIds.length > 0) {
+            try {
+              const { data: trackedThreads } = await dbUntyped
+                .from("email_threads")
+                .select("gmail_thread_id, booking_id")
+                .in("gmail_thread_id", fetchedThreadIds)
+                .not("booking_id", "is", null);
+              (trackedThreads || []).forEach((t: { gmail_thread_id?: string | null }) => {
+                if (t.gmail_thread_id) bookingThreadSet.add(t.gmail_thread_id);
+              });
+            } catch {
+              // ignore non-critical thread lookup failure
+            }
+          }
+
+          const bookingEmailsOnly = emailResult.emails.filter((em) => {
+            const check = isBookingRelatedEmail({
+              subject: em.subject,
+              body: em.textBody,
+              snippet: em.snippet,
+              fromEmail: em.from?.email,
+              fromName: em.from?.name,
+              toEmail: (em.to || []).map((t) => t.email).join(", "),
+              threadHasBooking: Boolean(em.threadId && bookingThreadSet.has(em.threadId)),
+              attachments: em.attachments || [],
+            });
+            return check.isBookingEmail;
+          });
+
           return new Response(
             JSON.stringify({
               success: true,
-              emails: emailResult.emails,
+              emails: bookingEmailsOnly,
               nextPageToken: emailResult.nextPageToken,
-              resultSizeEstimate: emailResult.resultSizeEstimate,
+              resultSizeEstimate: bookingEmailsOnly.length,
             }),
             {
               status: 200,
@@ -1744,8 +2364,11 @@ export default {
 
           if (!accessToken) {
             const activeConn = await getOrRefreshActiveGmailConnection();
-            if (activeConn?.connection?.accessToken) {
-              accessToken = activeConn.connection.accessToken;
+            if (activeConn?.connection) {
+              accessToken =
+                activeConn.connection.access_token ||
+                (activeConn.connection as { accessToken?: string }).accessToken ||
+                "";
             }
           }
 
@@ -1773,8 +2396,11 @@ export default {
           // Auto-refresh token if 401
           if (!gmailRes.ok && gmailRes.status === 401) {
             const refreshed = await getOrRefreshActiveGmailConnection(undefined, true);
-            if (refreshed?.connection?.accessToken) {
-              accessToken = refreshed.connection.accessToken;
+            if (refreshed?.connection) {
+              accessToken =
+                refreshed.connection.access_token ||
+                (refreshed.connection as { accessToken?: string }).accessToken ||
+                "";
               gmailRes = await fetch(fetchUrl, {
                 headers: { Authorization: `Bearer ${accessToken}` },
               });
@@ -1953,14 +2579,50 @@ export default {
           const payload = await request.json();
           let emailMessageId = payload.emailMessageId;
 
-          // If emailMessageId is not provided, but raw email attributes are provided,
-          // save to email_messages first (per requirement: "After the incoming email is successfully saved to email_messages, process the reply")
+          // If emailMessageId is not provided, verify the email is booking-related before persisting
           if (!emailMessageId) {
-            const senderEmail = payload.senderEmail || payload.fromEmail || "forwarder@example.com";
-            const subject = payload.subject || "Booking confirmed";
-            const body = payload.body || "Booking confirmed";
+            const senderEmail = payload.senderEmail || payload.fromEmail || "";
+            const subject = payload.subject || "";
+            const body = payload.body || "";
             const gmailThreadId = payload.gmailThreadId || null;
             const gmailMessageId = payload.gmailMessageId || `msg-${Date.now()}`;
+
+            let threadHasBooking = Boolean(payload.bookingId);
+            if (gmailThreadId && !threadHasBooking) {
+              const { data: tracked } = await dbUntyped
+                .from("email_threads")
+                .select("id, booking_id")
+                .eq("gmail_thread_id", gmailThreadId)
+                .maybeSingle();
+              if (tracked?.booking_id) threadHasBooking = true;
+            }
+
+            const bookingCheck = isBookingRelatedEmail({
+              subject,
+              body,
+              snippet: payload.snippet || "",
+              fromEmail: senderEmail,
+              fromName: payload.senderName || "",
+              bookingId: payload.bookingId,
+              movementNumber: payload.movementNumber,
+              threadHasBooking,
+              attachments: payload.attachments || [],
+            });
+
+            if (!bookingCheck.isBookingEmail) {
+              return new Response(
+                JSON.stringify({
+                  success: true,
+                  skipped: true,
+                  actionTaken: "SKIPPED_NON_BOOKING",
+                  message: bookingCheck.reason,
+                }),
+                {
+                  status: 200,
+                  headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+                },
+              );
+            }
 
             let threadId: string | null = payload.threadId || null;
             if (gmailThreadId && !threadId) {
@@ -2100,6 +2762,42 @@ export default {
             direction: payload.direction || emailRecord?.direction || "Inbound",
             userId: payload.userId || null,
             attachments: attachmentsToPass,
+          });
+
+          const nowIso = new Date().toISOString();
+          publishEmailStreamEvent("email:new", {
+            bookingId: result.bookingId || null,
+            movementNumber: result.movementNumber || null,
+            actionTaken: result.actionTaken,
+            confirmationStatus: result.confirmationResult?.confirmationStatus || null,
+            email: {
+              id: emailMessageId,
+              threadId: emailRecord?.thread_id || payload.gmailThreadId || emailMessageId,
+              fromEmail: payload.senderEmail || emailRecord?.sender_email || "",
+              fromName: payload.senderName || emailRecord?.sender_name || "",
+              toEmail: payload.recipientEmail || emailRecord?.recipient_email || "",
+              subject: payload.subject || emailRecord?.subject || "(No Subject)",
+              body: payload.body || emailRecord?.body || "",
+              snippet:
+                payload.snippet ||
+                (rawHeaders.snippet as string) ||
+                (payload.body || emailRecord?.body || "").slice(0, 140),
+              emailType:
+                result.confirmationResult?.confirmationStatus === "CONFIRMED"
+                  ? "BOOKING_CONFIRMATION"
+                  : "BOOKING_UPDATE",
+              status: "SENT",
+              direction: "inbound",
+              gmailMessageId: payload.gmailMessageId || emailRecord?.gmail_message_id || null,
+              gmailThreadId:
+                payload.gmailThreadId || (rawHeaders.gmail_thread_id as string) || null,
+              bookingId: result.bookingId || null,
+              bookingReference: result.movementNumber || null,
+              movementNumber: result.movementNumber || null,
+              createdAt: emailRecord?.sent_at || emailRecord?.created_at || nowIso,
+              updatedAt: nowIso,
+              sentAt: emailRecord?.sent_at || nowIso,
+            },
           });
 
           return new Response(JSON.stringify(result), {
@@ -2332,13 +3030,13 @@ export default {
                             day: "numeric",
                             year: "numeric",
                           })
-                        : "16 Sep 2025");
+                        : "Pending");
                     const timeStr = em.sent_at
                       ? new Date(em.sent_at).toLocaleTimeString("en-US", {
                           hour: "2-digit",
                           minute: "2-digit",
                         })
-                      : "10:24 AM";
+                      : "";
 
                     const dbDoc: DriveFile = {
                       id: docId,
@@ -3049,8 +3747,12 @@ export default {
           const storagePath = storageRes.storagePath;
           const storageBucket = storageRes.storageBucket || "documents";
 
-          // Save buffer in fast in-memory cache for immediate download response
+          // Save buffer to persistent disk and in-memory cache for immediate download response
           saveDocumentBuffer(storagePath, fileBuffer, mimeType, filename);
+          saveDocumentBuffer(filename, fileBuffer, mimeType, filename);
+          if (finalDocTitle && finalDocTitle !== filename) {
+            saveDocumentBuffer(finalDocTitle, fileBuffer, mimeType, filename);
+          }
 
           let bookingDocumentId: string | null = null;
           const downloadUrl = `/api/documents/download?path=${encodeURIComponent(storagePath)}`;
@@ -3075,6 +3777,7 @@ export default {
 
               if (insDoc) {
                 bookingDocumentId = insDoc.id;
+                saveDocumentBuffer(bookingDocumentId, fileBuffer, mimeType, filename);
               } else if (insErr) {
                 console.warn("[Upload] Notice inserting booking_documents record:", insErr.message);
               }
@@ -3477,13 +4180,17 @@ export default {
             }
           }
 
-          // Fetch file directly from Supabase Storage
+          // Fetch file directly from Supabase Storage or local disk
           const cleanPath = storagePath.replace(/^\/+/, "");
           const rawFilename = cleanPath.split("/").pop() || "download.pdf";
           const safeFilename = sanitizeFilename(rawFilename);
+          const isDownload = url.searchParams.get("download") === "true";
+          const disposition = isDownload ? "attachment" : "inline";
+          const docId = url.searchParams.get("id") || url.searchParams.get("docId");
 
-          // 1. Check local server document buffer cache
+          // 1. Check local persistent disk & memory document buffer cache
           const localBuffer =
+            (docId ? getDocumentBuffer(docId) : null) ||
             getDocumentBuffer(cleanPath) ||
             getDocumentBuffer(storagePath) ||
             getDocumentBuffer(rawFilename);
@@ -3496,7 +4203,7 @@ export default {
                 "Content-Type":
                   localBuffer.mimeType ||
                   (safeFilename.endsWith(".pdf") ? "application/pdf" : "application/octet-stream"),
-                "Content-Disposition": `inline; filename="${safeFilename}"`,
+                "Content-Disposition": `${disposition}; filename="${safeFilename}"`,
                 "Cache-Control": "private, no-transform, max-age=3600",
                 "X-Content-Type-Options": "nosniff",
               },
@@ -3516,7 +4223,7 @@ export default {
                 "Content-Type":
                   fileBlob.type ||
                   (safeFilename.endsWith(".pdf") ? "application/pdf" : "application/octet-stream"),
-                "Content-Disposition": `inline; filename="${safeFilename}"`,
+                "Content-Disposition": `${disposition}; filename="${safeFilename}"`,
                 "Cache-Control": "private, no-transform, max-age=3600",
                 "X-Content-Type-Options": "nosniff",
               },
@@ -3763,6 +4470,7 @@ export default {
                 updated_at: new Date().toISOString(),
               };
               target.updated_at = new Date().toISOString();
+              invalidateBookingsCache();
             }
           }
 
@@ -3863,6 +4571,7 @@ export default {
               updated_at: new Date().toISOString(),
             };
             target.updated_at = new Date().toISOString();
+            invalidateBookingsCache();
           }
 
           return new Response(JSON.stringify(result), {
@@ -3907,6 +4616,182 @@ export default {
           });
         } catch (fetchErr: unknown) {
           const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+          return new Response(JSON.stringify({ success: false, error: msg }), {
+            status: 500,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      // API Route: Trigger or Query Server Cut-off 48h Reminder Engine
+      if (url.pathname === "/api/cut-offs/evaluate-reminders" && request.method === "POST") {
+        try {
+          const result = await evaluateAndDispatchServerCutOffReminders();
+          return new Response(JSON.stringify({ success: true, ...result }), {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        } catch (evalErr: unknown) {
+          const msg = evalErr instanceof Error ? evalErr.message : String(evalErr);
+          return new Response(JSON.stringify({ success: false, error: msg }), {
+            status: 500,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      if (url.pathname === "/api/cut-offs/reminders" && request.method === "GET") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            activeWorker: Boolean(cutOffReminderTimer),
+            recordedSignaturesCount: sentReminderSignatures.size,
+          }),
+          {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      // API Route: Manual Cut-off Correction and Notification Dispatch
+      if (url.pathname === "/api/cut-offs/manual-update" && request.method === "POST") {
+        try {
+          const body = (await request.json()) as {
+            movementNumber: string;
+            cutoffType: string;
+            newDeadline: string;
+            previousDeadline?: string;
+            updatedBy?: string;
+            bookingId?: string;
+          };
+
+          const movementNumber = (body.movementNumber || "").trim();
+          if (!movementNumber || !body.cutoffType || !body.newDeadline) {
+            return new Response(
+              JSON.stringify({
+                success: false,
+                error: "Missing required fields: movementNumber, cutoffType, and newDeadline",
+              }),
+              {
+                status: 400,
+                headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+              },
+            );
+          }
+
+          // Persist manual amendment into database
+          const existingData = (await getCutOffDataFromDatabase(movementNumber)) || {
+            deadlines: [],
+            cutOffDates: {},
+          };
+
+          const updatedDeadlines = Array.isArray(existingData.deadlines)
+            ? [...existingData.deadlines]
+            : [];
+          const targetNormType = normalizeCutoffType(body.cutoffType);
+          const idx = updatedDeadlines.findIndex(
+            (d: { type?: string; cutoffType?: string }) =>
+              normalizeCutoffType(d.type || d.cutoffType) === targetNormType,
+          );
+          if (idx >= 0) {
+            updatedDeadlines[idx] = {
+              ...updatedDeadlines[idx],
+              type: body.cutoffType,
+              cutoffType: body.cutoffType,
+              dateTime: body.newDeadline,
+              cutoffDate: body.newDeadline,
+              normalizedDate: body.newDeadline,
+              time: body.newDeadline.includes(" ") ? body.newDeadline.split(" ")[1] : null,
+              isAmbiguous: false,
+              is_ambiguous: false,
+              requiresManualReview: false,
+              requires_manual_review: false,
+              reviewStatus: "MANUALLY_VERIFIED",
+              review_status: "MANUALLY_VERIFIED",
+              reviewReason: "Manually corrected by operator",
+              review_reason: null,
+            };
+          } else {
+            updatedDeadlines.push({
+              type: body.cutoffType,
+              cutoffType: body.cutoffType,
+              dateTime: body.newDeadline,
+              cutoffDate: body.newDeadline,
+              normalizedDate: body.newDeadline,
+              isAmbiguous: false,
+              requiresManualReview: false,
+              reviewStatus: "MANUALLY_VERIFIED",
+              reviewReason: "Manually created by operator",
+            });
+          }
+
+          const typedPatch: Record<string, string> = {};
+          if (targetNormType === "SI_CUTOFF") typedPatch.siCutoff = body.newDeadline;
+          else if (targetNormType === "VGM_CUTOFF") typedPatch.vgmCutoff = body.newDeadline;
+          else if (targetNormType === "PORT_CUTOFF") typedPatch.portCutoff = body.newDeadline;
+          else if (targetNormType === "GATE_CUTOFF") typedPatch.gateCutoff = body.newDeadline;
+          else if (targetNormType === "CARGO_CUTOFF") typedPatch.cargoCutoff = body.newDeadline;
+          else if (targetNormType === "DOC_CUTOFF") typedPatch.docCutoff = body.newDeadline;
+          else if (targetNormType === "CY_CUTOFF") typedPatch.cyCutoff = body.newDeadline;
+          else if (targetNormType === "TERMINAL_CUTOFF")
+            typedPatch.terminalCutoff = body.newDeadline;
+          else if (targetNormType === "CLOSING_DATE") typedPatch.closingDate = body.newDeadline;
+
+          const saveResult = await saveCutOffDataToDatabase({
+            movementNumber,
+            bookingId: body.bookingId || null,
+            cutoffType: body.cutoffType,
+            cutoffDate: body.newDeadline,
+            extractionStatus: "COMPLETED",
+            reviewStatus: "MANUALLY_VERIFIED",
+            deadlines: updatedDeadlines,
+            cutOffDates: {
+              ...(existingData.cutOffDates || {}),
+              ...typedPatch,
+              cutoffDate: body.newDeadline,
+              cutoffType: body.cutoffType,
+              requiresManualReview: false,
+              hasAmbiguousDates: false,
+              isManuallyVerified: true,
+              reviewStatus: "MANUALLY_VERIFIED",
+              deadlines: updatedDeadlines,
+            },
+          });
+
+          // Dispatch audit & real-time notification (only when date actually changed or newly created)
+          if (body.previousDeadline !== body.newDeadline) {
+            await createLogisticsNotification({
+              eventType: "CUTOFF_UPDATED",
+              movementNumber,
+              cutoffType: body.cutoffType,
+              cutoffDeadline: body.newDeadline,
+              previousValue: body.previousDeadline || null,
+              newValue: body.newDeadline,
+              updatedBy: body.updatedBy || "Logistics Operator",
+              linkUrl: `/movements?ref=${encodeURIComponent(movementNumber)}&openDrawer=true&tab=cutoffs`,
+            });
+          }
+
+          // Sync in-memory server cache
+          const target = inMemoryBookings.find(
+            (b) =>
+              b.movement_number === movementNumber ||
+              b.booking_reference === movementNumber ||
+              b.id === saveResult.bookingId,
+          );
+          if (target) {
+            target.cut_off_dates = saveResult.cutOffDates;
+            target.cut_off_deadlines = updatedDeadlines;
+            invalidateBookingsCache();
+          }
+
+          return new Response(JSON.stringify({ success: true, data: saveResult }), {
+            status: 200,
+            headers: { ...apiCorsHeaders, "Content-Type": "application/json" },
+          });
+        } catch (manualErr: unknown) {
+          const msg = manualErr instanceof Error ? manualErr.message : String(manualErr);
           return new Response(JSON.stringify({ success: false, error: msg }), {
             status: 500,
             headers: { ...apiCorsHeaders, "Content-Type": "application/json" },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -12,6 +12,15 @@ import { queryKeys } from "@/services/data-fetching.service";
  */
 export function GlobalRealtimeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const [isDeferredRealtimeReady, setIsDeferredRealtimeReady] = useState(false);
+
+  useEffect(() => {
+    // Enable secondary directories and auxiliary realtime after critical initial paint has completed
+    const timer = setTimeout(() => {
+      setIsDeferredRealtimeReady(true);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Helper to invalidate queries on change
   const handleRealtimeChange = useCallback(
@@ -116,23 +125,47 @@ export function GlobalRealtimeProvider({ children }: { children: ReactNode }) {
     [handleRealtimeChange],
   );
 
-  // 1. Core Bookings & Containers Realtime
+  // 1. Core Bookings & Containers Realtime (Active immediately)
   useSupabaseRealtime("bookings", onBookingsChange, isSupabaseConfigured);
   useSupabaseRealtime("booking_containers", onContainersChange, isSupabaseConfigured);
   useSupabaseRealtime("booking_events", onEventsChange, isSupabaseConfigured);
 
-  // 2. Master Directories Realtime
-  useSupabaseRealtime("buyers", onBuyersChange, isSupabaseConfigured);
-  useSupabaseRealtime("suppliers", onSuppliersChange, isSupabaseConfigured);
-  useSupabaseRealtime("forwarders", onForwardersChange, isSupabaseConfigured);
-  useSupabaseRealtime("shipping_lines", onShippingLinesChange, isSupabaseConfigured);
-  useSupabaseRealtime("rate_cards", onRateCardsChange, isSupabaseConfigured);
+  // 2. Master Directories Realtime (Deferred by 1.2s to eliminate hydration CPU contention)
+  useSupabaseRealtime("buyers", onBuyersChange, isSupabaseConfigured && isDeferredRealtimeReady);
+  useSupabaseRealtime(
+    "suppliers",
+    onSuppliersChange,
+    isSupabaseConfigured && isDeferredRealtimeReady,
+  );
+  useSupabaseRealtime(
+    "forwarders",
+    onForwardersChange,
+    isSupabaseConfigured && isDeferredRealtimeReady,
+  );
+  useSupabaseRealtime(
+    "shipping_lines",
+    onShippingLinesChange,
+    isSupabaseConfigured && isDeferredRealtimeReady,
+  );
+  useSupabaseRealtime(
+    "rate_cards",
+    onRateCardsChange,
+    isSupabaseConfigured && isDeferredRealtimeReady,
+  );
 
   // 3. Communications & Quotations Realtime
   useSupabaseRealtime("email_messages", onEmailMessagesChange, isSupabaseConfigured);
   useSupabaseRealtime("notifications", onNotificationsChange, isSupabaseConfigured);
-  useSupabaseRealtime("forwarder_requests", onForwarderRequestsChange, isSupabaseConfigured);
-  useSupabaseRealtime("quotations", onQuotationsChange, isSupabaseConfigured);
+  useSupabaseRealtime(
+    "forwarder_requests",
+    onForwarderRequestsChange,
+    isSupabaseConfigured && isDeferredRealtimeReady,
+  );
+  useSupabaseRealtime(
+    "quotations",
+    onQuotationsChange,
+    isSupabaseConfigured && isDeferredRealtimeReady,
+  );
 
   // 4. Listen for cross-tab and in-window custom events with debounced targeted invalidation
   useEffect(() => {
@@ -145,11 +178,15 @@ export function GlobalRealtimeProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: ["dashboard-metrics"] });
         void queryClient.invalidateQueries({ queryKey: ["dashboard-requests"] });
         void queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
+        void queryClient.invalidateQueries({ queryKey: ["movements"] });
+        void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       }, 300);
     };
 
     window.addEventListener("nashmia_bookings_updated", handleWindowEvent);
     window.addEventListener("nashmia_booking_confirmed", handleWindowEvent);
+    window.addEventListener("nashmia_movement_cutoff_updated", handleWindowEvent);
+    window.addEventListener("nashmia_notification_inserted", handleWindowEvent);
     window.addEventListener("supabase_realtime_bookings_change", handleWindowEvent);
     window.addEventListener("storage", handleWindowEvent);
 
@@ -157,6 +194,8 @@ export function GlobalRealtimeProvider({ children }: { children: ReactNode }) {
       if (debounceTimer) clearTimeout(debounceTimer);
       window.removeEventListener("nashmia_bookings_updated", handleWindowEvent);
       window.removeEventListener("nashmia_booking_confirmed", handleWindowEvent);
+      window.removeEventListener("nashmia_movement_cutoff_updated", handleWindowEvent);
+      window.removeEventListener("nashmia_notification_inserted", handleWindowEvent);
       window.removeEventListener("supabase_realtime_bookings_change", handleWindowEvent);
       window.removeEventListener("storage", handleWindowEvent);
     };

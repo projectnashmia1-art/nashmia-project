@@ -11,6 +11,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   User,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -30,6 +32,7 @@ import { NotificationCenterTrigger } from "@/components/nashmia/NotificationCent
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { useNotifications } from "@/lib/notifications-context";
+import { useTheme } from "@/lib/theme-context";
 import { SupabaseStatusIndicator } from "./SupabaseStatusIndicator";
 import { UserProfile } from "@/components/auth/UserProfile";
 import { GlobalSearch } from "@/components/nashmia/search/GlobalSearch";
@@ -43,6 +46,7 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
   const navigate = useNavigate();
   const { user, profile, signOut } = useAuth();
   const { unreadCount, isMounted } = useNotifications();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   const displayName =
@@ -78,29 +82,29 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="Toggle navigation menu"
-            className="grid size-8.5 place-items-center rounded-xl border border-slate-200/80 bg-white text-slate-700 shadow-2xs transition-all hover:bg-slate-100 lg:hidden cursor-pointer"
+            className="grid size-8.5 place-items-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 shadow-2xs transition-all hover:bg-slate-100 dark:hover:bg-white/10 lg:hidden cursor-pointer"
           >
             <Menu className="size-4" />
           </button>
         )}
 
         <div className="flex items-center gap-2.5">
-          <div className="relative grid size-8 shrink-0 place-items-center rounded-xl bg-slate-900 text-white shadow-2xs">
-            <Ship className="size-4 text-white" />
-            <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full border-2 border-white bg-emerald-500" />
+          <div className="relative grid size-8 shrink-0 place-items-center rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-2xs">
+            <Ship className="size-4 text-white dark:text-slate-950" />
+            <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full border-2 border-white dark:border-[#090B0E] bg-emerald-500" />
           </div>
 
           <div className="flex flex-col">
             <div className="flex items-center gap-2">
-              <span className="text-[14.5px] font-bold tracking-tight text-slate-900 sm:text-[15.5px]">
+              <span className="text-[14.5px] font-bold tracking-tight text-slate-900 dark:text-zinc-100 sm:text-[15.5px]">
                 Nashmia Operations
               </span>
-              <span className="hidden items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-100/90 px-2 py-0.5 text-[10px] font-semibold text-slate-700 sm:inline-flex">
+              <span className="hidden items-center gap-1.5 rounded-full border border-slate-200/80 dark:border-white/10 bg-slate-100/90 dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-zinc-300 sm:inline-flex">
                 <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
                 Live
               </span>
             </div>
-            <span className="hidden text-[11px] font-normal text-slate-400 md:inline">
+            <span className="hidden text-[11px] font-normal text-slate-400 dark:text-zinc-500 md:inline">
               Global Container Logistics &amp; Freight Command
             </span>
           </div>
@@ -120,16 +124,31 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
         {/* Quick Booking Button */}
         <Link
           to="/new-booking"
-          className="hidden h-8.5 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-[12px] font-semibold text-white shadow-xs transition-all hover:bg-slate-800 active:scale-95 sm:inline-flex"
+          className="hidden h-8.5 items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-3 text-[12px] font-semibold text-white dark:text-slate-950 shadow-xs transition-all hover:bg-slate-800 dark:hover:bg-zinc-200 active:scale-95 sm:inline-flex"
         >
           <Plus className="size-3.5" />
           <span>New Booking</span>
         </Link>
 
+        {/* Quick Theme Toggle */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={resolvedTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+          aria-label={resolvedTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+          className="grid size-8.5 place-items-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 shadow-2xs transition-all hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+        >
+          {resolvedTheme === "dark" ? (
+            <Sun className="size-4 text-amber-400" />
+          ) : (
+            <Moon className="size-4" />
+          )}
+        </button>
+
         {/* Notifications Button */}
         <NotificationCenterTrigger
           id="top-notifications-button"
-          className="grid size-8.5 place-items-center rounded-xl border border-slate-200/80 bg-white text-slate-700 shadow-2xs transition-all hover:bg-slate-100 hover:text-slate-900"
+          className="grid size-8.5 place-items-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 shadow-2xs transition-all hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white"
           iconClassName="size-4"
         />
 
@@ -139,61 +158,63 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
             <button
               type="button"
               id="user-profile-button"
-              className="flex h-8.5 items-center gap-2 rounded-xl border border-slate-200/80 bg-white py-1 pl-1.5 pr-2.5 text-slate-800 shadow-2xs transition-all hover:bg-slate-50 focus:outline-none cursor-pointer"
+              className="flex h-8.5 items-center gap-2 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] py-1 pl-1.5 pr-2.5 text-slate-800 dark:text-zinc-100 shadow-2xs transition-all hover:bg-slate-50 dark:hover:bg-white/5 focus:outline-none cursor-pointer"
             >
               <div className="relative">
-                <span className="grid size-6.5 place-items-center rounded-lg bg-slate-900 text-[11px] font-bold text-white shadow-2xs">
+                <span className="grid size-6.5 place-items-center rounded-lg bg-slate-900 dark:bg-white text-[11px] font-bold text-white dark:text-slate-950 shadow-2xs">
                   {avatarLetter}
                 </span>
-                <span className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full border border-white bg-emerald-500" />
+                <span className="absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full border border-white dark:border-[#111318] bg-emerald-500" />
               </div>
 
               <div className="hidden text-left sm:block">
-                <p className="text-[12px] font-semibold leading-tight text-slate-900 truncate max-w-[90px]">
+                <p className="text-[12px] font-semibold leading-tight text-slate-900 dark:text-zinc-100 truncate max-w-[90px]">
                   {displayName.split(" ")[0]}
                 </p>
-                <p className="text-[9.5px] font-medium leading-none text-slate-400 uppercase">
+                <p className="text-[9.5px] font-medium leading-none text-slate-400 dark:text-zinc-500 uppercase">
                   {displayRole}
                 </p>
               </div>
 
-              <ChevronDown className="size-3 text-slate-400" />
+              <ChevronDown className="size-3 text-slate-400 dark:text-zinc-500" />
             </button>
           </DropdownMenuTrigger>
 
           <DropdownMenuContent
             align="end"
-            className="w-56 rounded-2xl border border-slate-200/80 bg-white p-1.5 text-slate-700 shadow-xl"
+            className="w-56 rounded-2xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 text-slate-700 dark:text-zinc-200 shadow-xl"
           >
             <DropdownMenuLabel className="px-3 py-2">
               <div className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-lg bg-slate-900 text-[12px] font-bold text-white">
+                <span className="grid size-8 place-items-center rounded-lg bg-slate-900 dark:bg-white text-[12px] font-bold text-white dark:text-slate-950">
                   {avatarLetter}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] font-semibold text-slate-900 truncate">
+                  <p className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
                     {displayName}
                   </p>
-                  <p className="text-[10.5px] text-slate-500 truncate">{displayEmail}</p>
+                  <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                    {displayEmail}
+                  </p>
                 </div>
               </div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator className="bg-slate-100" />
+            <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
             <DropdownMenuItem
               asChild
-              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
             >
               <Link to="/settings">
-                <User className="size-4 text-slate-400" />
+                <User className="size-4 text-slate-400 dark:text-zinc-500" />
                 <span>Profile &amp; Account</span>
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem
               asChild
-              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
             >
               <Link to="/settings">
-                <SlidersHorizontal className="size-4 text-slate-400" />
+                <SlidersHorizontal className="size-4 text-slate-400 dark:text-zinc-500" />
                 <span>System Settings</span>
               </Link>
             </DropdownMenuItem>
@@ -206,15 +227,15 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
                   purgeAllDataAndReload();
                 }, 400);
               }}
-              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-amber-700 hover:bg-amber-50 hover:text-amber-800 transition-colors"
+              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15 hover:text-amber-800 transition-colors"
             >
-              <Sparkles className="size-4 text-amber-600" />
+              <Sparkles className="size-4 text-amber-600 dark:text-amber-400" />
               <span>Purge Cache &amp; Reload</span>
             </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-slate-100" />
+            <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
             <DropdownMenuItem
               onClick={handleSignOut}
-              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-rose-600 hover:bg-rose-50 focus:bg-rose-50 transition-colors"
+              className="cursor-pointer gap-2.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 focus:bg-rose-50 dark:focus:bg-rose-500/15 transition-colors"
             >
               <LogOut className="size-4" />
               <span>Logout</span>

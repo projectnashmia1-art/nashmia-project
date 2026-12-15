@@ -1,6 +1,16 @@
+import { lazy, Suspense } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLayout } from "@/components/nashmia/AppLayout";
-import { DocumentsPage } from "@/components/nashmia/documents/DocumentsPage";
+import {
+  DocumentsFoldersSkeleton,
+  DocumentsTableSkeleton,
+} from "@/components/nashmia/skeletons/DocumentSkeletons";
+
+const DocumentsPage = lazy(() =>
+  import("@/components/nashmia/documents/DocumentsPage").then((m) => ({
+    default: m.DocumentsPage,
+  })),
+);
 
 const title = "My Drive & Documents | Nashmia Logistics Platform";
 const description =
@@ -20,8 +30,19 @@ export const Route = createFileRoute("/documents")({
 
 function DocumentsRoute() {
   return (
-    <AppLayout bg="bg-[#F4F6FA]">
-      {({ onOpenMobileMenu }) => <DocumentsPage onOpenMobileMenu={onOpenMobileMenu} />}
+    <AppLayout bg="bg-white dark:bg-[#090B0E]">
+      {({ onOpenMobileMenu }) => (
+        <Suspense
+          fallback={
+            <div className="space-y-6 p-4 sm:p-6">
+              <DocumentsFoldersSkeleton />
+              <DocumentsTableSkeleton rows={6} />
+            </div>
+          }
+        >
+          <DocumentsPage onOpenMobileMenu={onOpenMobileMenu} />
+        </Suspense>
+      )}
     </AppLayout>
   );
 }

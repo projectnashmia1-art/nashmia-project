@@ -362,8 +362,14 @@ export async function parseAndPreviewExcelBookings(
   let matchedBookingsCount = 0;
   const matchedBookingIdSet = new Set<string>();
 
-  rawRows.forEach((row, rowIndex) => {
+  for (let rowIndex = 0; rowIndex < rawRows.length; rowIndex++) {
+    const row = rawRows[rowIndex];
     const rowNumber = rowIndex + 2; // 1-based index (Header is row 1)
+
+    // Yield control to the browser event loop periodically to prevent UI thread freezing
+    if (rowIndex > 0 && rowIndex % 100 === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
 
     // Map raw row keys to normalized fields
     const normalizedRow: Record<string, unknown> = {};
@@ -389,7 +395,7 @@ export async function parseAndPreviewExcelBookings(
         reason:
           "Row lacks an identifiable Movement Number, Booking Reference, or Container Number.",
       });
-      return;
+      continue;
     }
 
     // Match priority: 1. Movement Number -> 2. Booking Reference -> 3. Secondary: Container Number
@@ -434,7 +440,7 @@ export async function parseAndPreviewExcelBookings(
         patchValue: null,
         notes: "No existing movement found. Will not be created automatically.",
       });
-      return;
+      continue;
     }
 
     // Matched an existing booking!
@@ -625,7 +631,7 @@ export async function parseAndPreviewExcelBookings(
         }
       }
     }
-  });
+  }
 
   matchedBookingsCount = matchedBookingIdSet.size;
 

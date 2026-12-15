@@ -3,13 +3,14 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { showPillToast } from "@/lib/pill-toast";
 import { useAuth } from "@/lib/auth-context";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
-import type { FullBookingRecord } from "@/lib/supabase-services";
+import { type FullBookingRecord, getLocalBookings } from "@/lib/supabase-services";
 import {
   fetchBookingRequestsFromSupabase,
   approveBookingRequestInSupabase,
   requestRevisionInSupabase,
   calculateRequestsStats,
   mapBookingRecordToRequest,
+  mapBookingRecordsToRequestsBatch,
 } from "@/lib/requests-data";
 import { fetchAllForwarderRequestsFromSupabase } from "@/lib/multi-forwarder-service";
 import { RequestsHeader } from "./RequestsHeader";
@@ -18,32 +19,36 @@ import { RequestsToolbar } from "./RequestsToolbar";
 import { RequestsCardGrid } from "./RequestsCardGrid";
 import { RequestsTableView } from "./RequestsTableView";
 import { RequestsKanbanView } from "./RequestsKanbanView";
+import { DataLoadingErrorState } from "../common/DataLoadingErrorState";
 
-// Lazy-loaded modal & drawer dialogs - code-split to eliminate initial bundle bloat and background re-renders
-const RequestDetailDrawer = lazy(() =>
-  import("./RequestDetailDrawer").then((m) => ({ default: m.RequestDetailDrawer })),
-);
-const ApproveRequestModal = lazy(() =>
-  import("./ApproveRequestModal").then((m) => ({ default: m.ApproveRequestModal })),
-);
-const RevisionRequestModal = lazy(() =>
-  import("./RevisionRequestModal").then((m) => ({ default: m.RevisionRequestModal })),
-);
-const ComposeEmailModal = lazy(() =>
-  import("../emails/ComposeEmailModal").then((m) => ({ default: m.ComposeEmailModal })),
-);
-const MultiForwarderRequestModal = lazy(() =>
-  import("./MultiForwarderRequestModal").then((m) => ({ default: m.MultiForwarderRequestModal })),
-);
-const GroupedQuotationModal = lazy(() =>
-  import("./GroupedQuotationModal").then((m) => ({ default: m.GroupedQuotationModal })),
-);
-const AwardStatusDrawer = lazy(() =>
-  import("./AwardStatusDrawer").then((m) => ({ default: m.AwardStatusDrawer })),
-);
-const ConfirmBookingModal = lazy(() =>
-  import("./ConfirmBookingModal").then((m) => ({ default: m.ConfirmBookingModal })),
-);
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadRequestDetailDrawer = () =>
+  import("./RequestDetailDrawer").then((m) => ({ default: m.RequestDetailDrawer }));
+const loadApproveRequestModal = () =>
+  import("./ApproveRequestModal").then((m) => ({ default: m.ApproveRequestModal }));
+const loadRevisionRequestModal = () =>
+  import("./RevisionRequestModal").then((m) => ({ default: m.RevisionRequestModal }));
+const loadComposeEmailModal = () =>
+  import("../emails/ComposeEmailModal").then((m) => ({ default: m.ComposeEmailModal }));
+const loadMultiForwarderRequestModal = () =>
+  import("./MultiForwarderRequestModal").then((m) => ({ default: m.MultiForwarderRequestModal }));
+const loadGroupedQuotationModal = () =>
+  import("./GroupedQuotationModal").then((m) => ({ default: m.GroupedQuotationModal }));
+const loadAwardStatusDrawer = () =>
+  import("./AwardStatusDrawer").then((m) => ({ default: m.AwardStatusDrawer }));
+const loadConfirmBookingModal = () =>
+  import("./ConfirmBookingModal").then((m) => ({ default: m.ConfirmBookingModal }));
+
+// Lazy-loaded dialogs & drawers — idle-preloaded after route paint
+const RequestDetailDrawer = lazy(loadRequestDetailDrawer);
+const ApproveRequestModal = lazy(loadApproveRequestModal);
+const RevisionRequestModal = lazy(loadRevisionRequestModal);
+const ComposeEmailModal = lazy(loadComposeEmailModal);
+const MultiForwarderRequestModal = lazy(loadMultiForwarderRequestModal);
+const GroupedQuotationModal = lazy(loadGroupedQuotationModal);
+const AwardStatusDrawer = lazy(loadAwardStatusDrawer);
+const ConfirmBookingModal = lazy(loadConfirmBookingModal);
 import {
   RequestsMetricsSkeleton,
   RequestsTableSkeleton,
@@ -97,17 +102,40 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
   const [awardDrawerBooking, setAwardDrawerBooking] = useState<BookingRequestRecord | null>(null);
   const [confirmingBooking, setConfirmingBooking] = useState<BookingRequestRecord | null>(null);
 
+  useEffect(() => {
+    const cleanups = [
+      scheduleIdlePreload("RequestDetailDrawer", loadRequestDetailDrawer, 250),
+      scheduleIdlePreload("GroupedQuotationModal", loadGroupedQuotationModal, 320),
+      scheduleIdlePreload("AwardStatusDrawer", loadAwardStatusDrawer, 400),
+      scheduleIdlePreload("ConfirmBookingModal", loadConfirmBookingModal, 480),
+      scheduleIdlePreload("MultiForwarderRequestModal", loadMultiForwarderRequestModal, 560),
+      scheduleIdlePreload("ApproveRequestModal", loadApproveRequestModal, 640),
+      scheduleIdlePreload("RevisionRequestModal", loadRevisionRequestModal, 720),
+      scheduleIdlePreload("ComposeEmailModal", loadComposeEmailModal, 800),
+    ];
+    return () => cleanups.forEach((fn) => fn());
+  }, []);
+
   // React Query Fetch Booking Requests
   const {
     data: requests = [],
     isLoading,
     isFetching,
+    isError,
+    error,
     refetch,
   } = useQuery({
     queryKey: ["booking-requests", userId],
     queryFn: () => fetchBookingRequestsFromSupabase(userId),
+    initialData: () => {
+      const local = getLocalBookings();
+      if (local && local.length > 0) {
+        return mapBookingRecordsToRequestsBatch(local);
+      }
+      return undefined;
+    },
     staleTime: 1000 * 60 * 5, // 5m cache freshness ensures instant UI rendering while real-time updates keep it synced
-    refetchOnMount: true,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
   });
 
@@ -116,7 +144,7 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
     queryKey: ["all-forwarder-requests"],
     queryFn: () => fetchAllForwarderRequestsFromSupabase(),
     staleTime: 1000 * 60 * 5,
-    refetchOnMount: true,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
   });
 
@@ -364,8 +392,13 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
 
   useEffect(() => {
     const handleDrawerEvent = (e: Event) => {
-      const ce = e as CustomEvent<{ movementNumber?: string; bookingReference?: string; bookingId?: string }>;
-      const targetRef = ce.detail?.movementNumber || ce.detail?.bookingReference || ce.detail?.bookingId;
+      const ce = e as CustomEvent<{
+        movementNumber?: string;
+        bookingReference?: string;
+        bookingId?: string;
+      }>;
+      const targetRef =
+        ce.detail?.movementNumber || ce.detail?.bookingReference || ce.detail?.bookingId;
       if (targetRef && requests.length > 0) {
         const found = requests.find(
           (r) =>
@@ -782,7 +815,7 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Top Header */}
       <RequestsHeader
         onOpenMobileMenu={onOpenMobileMenu}
@@ -800,7 +833,9 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
       ) : (
         <RequestsMetrics
           stats={stats}
-          activeStatusFilter={filters.status}
+          activeStatusFilter={
+            filters.priority === "Urgent" && filters.status === "All" ? "Urgent" : filters.status
+          }
           onFilterStatus={(status) => {
             if (status === "Urgent") {
               setFilters((prev) => ({ ...prev, priority: "Urgent", status: "All" }));
@@ -824,7 +859,15 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
       />
 
       {/* Main Content: Booking Requests (Grid / Table / Kanban) */}
-      {isLoading && requests.length === 0 ? (
+      {isError && requests.length === 0 ? (
+        <DataLoadingErrorState
+          title="Unable to load booking requests"
+          message="Could not load booking requests from the database. Please check your network connection or click retry."
+          error={error}
+          onRetry={() => refetch()}
+          isRetrying={isFetching}
+        />
+      ) : isLoading && requests.length === 0 ? (
         filters.viewMode === "table" ? (
           <RequestsTableSkeleton rows={7} />
         ) : (
@@ -883,9 +926,9 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
         </>
       )}
 
-      {/* Detail Drawer */}
-      {Boolean(currentActiveDetail) && (
-        <Suspense fallback={null}>
+      <Suspense fallback={null}>
+        {/* Detail Drawer */}
+        {Boolean(currentActiveDetail) && (
           <RequestDetailDrawer
             request={currentActiveDetail}
             isOpen={Boolean(currentActiveDetail)}
@@ -907,36 +950,30 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
               setIsEmailModalOpen(true);
             }}
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Approve Modal */}
-      {Boolean(approvingRequest) && (
-        <Suspense fallback={null}>
+        {/* Approve Modal */}
+        {Boolean(approvingRequest) && (
           <ApproveRequestModal
             request={approvingRequest}
             isOpen={Boolean(approvingRequest)}
             onClose={() => setApprovingRequest(null)}
             onConfirm={handleConfirmApproval}
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Revision Request Modal */}
-      {Boolean(revisingRequest) && (
-        <Suspense fallback={null}>
+        {/* Revision Request Modal */}
+        {Boolean(revisingRequest) && (
           <RevisionRequestModal
             request={revisingRequest}
             isOpen={Boolean(revisingRequest)}
             onClose={() => setRevisingRequest(null)}
             onConfirm={handleConfirmRevision}
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Multi-Forwarder Request Modal */}
-      {isMultiForwarderModalOpen && (
-        <Suspense fallback={null}>
+        {/* Multi-Forwarder Request Modal */}
+        {isMultiForwarderModalOpen && (
           <MultiForwarderRequestModal
             booking={multiForwarderBooking}
             isOpen={isMultiForwarderModalOpen}
@@ -949,12 +986,10 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
               void queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
             }}
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Grouped Quotation Comparison Modal */}
-      {Boolean(viewingQuotationsBooking) && (
-        <Suspense fallback={null}>
+        {/* Grouped Quotation Comparison Modal */}
+        {Boolean(viewingQuotationsBooking) && (
           <GroupedQuotationModal
             booking={viewingQuotationsBooking}
             isOpen={Boolean(viewingQuotationsBooking)}
@@ -964,12 +999,10 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
               handleOpenMultiForwarder(req);
             }}
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Award Status & Fast Quotes Drawer */}
-      {Boolean(awardDrawerBooking) && (
-        <Suspense fallback={null}>
+        {/* Award Status & Fast Quotes Drawer */}
+        {Boolean(awardDrawerBooking) && (
           <AwardStatusDrawer
             booking={awardDrawerBooking}
             isOpen={Boolean(awardDrawerBooking)}
@@ -984,12 +1017,10 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
               void queryClient.invalidateQueries({ queryKey: ["all-forwarder-requests"] });
             }}
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Email Compose Modal */}
-      {isEmailModalOpen && (
-        <Suspense fallback={null}>
+        {/* Email Compose Modal */}
+        {isEmailModalOpen && (
           <ComposeEmailModal
             isOpen={isEmailModalOpen}
             onClose={() => {
@@ -1003,12 +1034,10 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
                 : ""
             }
           />
-        </Suspense>
-      )}
+        )}
 
-      {/* Confirm Booking & Movement Update Modal */}
-      {Boolean(confirmingBooking) && (
-        <Suspense fallback={null}>
+        {/* Confirm Booking & Movement Update Modal */}
+        {Boolean(confirmingBooking) && (
           <ConfirmBookingModal
             isOpen={Boolean(confirmingBooking)}
             onClose={() => setConfirmingBooking(null)}
@@ -1050,8 +1079,8 @@ export function RequestsPage({ onOpenMobileMenu }: RequestsPageProps) {
               void queryClient.invalidateQueries({ queryKey: ["movements"] });
             }}
           />
-        </Suspense>
-      )}
+        )}
+      </Suspense>
     </div>
   );
 }

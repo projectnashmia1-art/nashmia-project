@@ -466,7 +466,7 @@ Ref Code: ${movementNo}`;
 
   const bodyHtml = `
 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1e293b; line-height: 1.6; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-  <div style="background-color: #0FA3B1; padding: 24px; color: #ffffff;">
+  <div style="background-color: #0B0D11; padding: 24px; color: #ffffff;">
     <h2 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em;">Nashmia Global Logistics</h2>
     <p style="margin: 6px 0 0 0; font-size: 14px; opacity: 0.9;">Export Freight Quotation Request</p>
   </div>
@@ -479,7 +479,7 @@ Ref Code: ${movementNo}`;
       <table style="width: 100%; border-collapse: collapse; font-size: 13.5px;">
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 8px 0; color: #64748b; font-weight: 600; width: 40%;">Movement Number:</td>
-          <td style="padding: 8px 0; font-family: monospace; font-weight: 700; color: #0FA3B1;">${movementNo}</td>
+          <td style="padding: 8px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${movementNo}</td>
         </tr>
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 8px 0; color: #64748b; font-weight: 600;">Booking Reference:</td>
@@ -511,7 +511,7 @@ Ref Code: ${movementNo}`;
         </tr>
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 8px 0; color: #64748b; font-weight: 600;">Equipment & Quantity:</td>
-          <td style="padding: 8px 0; font-weight: 700; color: #0FA3B1;">${booking.containerCount}x ${booking.containerSize} (${booking.containerType})</td>
+          <td style="padding: 8px 0; font-weight: 700; color: #0f172a;">${booking.containerCount}x ${booking.containerSize} (${booking.containerType})</td>
         </tr>
         <tr style="border-bottom: 1px solid #edf2f7;">
           <td style="padding: 8px 0; color: #64748b; font-weight: 600;">Cargo & Gross Weight:</td>
@@ -528,7 +528,7 @@ Ref Code: ${movementNo}`;
       </table>
     </div>
 
-    <div style="background-color: #f1f5f9; border-left: 4px solid #0FA3B1; padding: 14px 16px; margin-bottom: 24px; border-radius: 4px;">
+    <div style="background-color: #f1f5f9; border-left: 4px solid #0B0D11; padding: 14px 16px; margin-bottom: 24px; border-radius: 4px;">
       <h4 style="margin: 0 0 6px 0; font-size: 13.5px; font-weight: 700; color: #0f172a;">Please include in your reply:</h4>
       <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #334155;">
         <li>Ocean freight rate per container (USD)</li>

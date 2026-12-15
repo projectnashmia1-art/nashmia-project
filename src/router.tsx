@@ -42,7 +42,7 @@ export const getRouter = () => {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: "intent",
-    defaultPreloadDelay: 0,
+    defaultPreloadDelay: 50,
     defaultPreloadStaleTime: 1000 * 60 * 10,
   });
 

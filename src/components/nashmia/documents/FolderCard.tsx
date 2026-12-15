@@ -29,7 +29,7 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
       <div className="absolute inset-0 z-0">
         {isActive ? (
           <svg
-            className="w-full h-full drop-shadow-[0_8px_20px_rgba(29,99,237,0.28)]"
+            className="w-full h-full drop-shadow-[0_10px_24px_rgba(15,23,42,0.18)] dark:drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]"
             viewBox="0 0 240 150"
             preserveAspectRatio="none"
             fill="none"
@@ -37,20 +37,19 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
             {/* Folder Silhouette with smooth top-left tab */}
             <path
               d="M0 20C0 8.95431 8.95431 0 20 0H80C90 0 97 6 103 14L109 20H220C231.046 20 240 28.9543 240 40V130C240 141.046 231.046 150 220 150H20C8.95431 150 0 141.046 0 130V20Z"
-              fill="#1D63ED"
+              className="fill-[#0B0D11] dark:fill-[#181C26]"
             />
           </svg>
         ) : (
           <svg
-            className="w-full h-full transition-all duration-200 group-hover:drop-shadow-md"
+            className="w-full h-full transition-all duration-200 group-hover:drop-shadow-sm"
             viewBox="0 0 240 150"
             preserveAspectRatio="none"
             fill="none"
           >
             <path
               d="M0 20C0 8.95431 8.95431 0 20 0H80C90 0 97 6 103 14L109 20H220C231.046 20 240 28.9543 240 40V130C240 141.046 231.046 150 220 150H20C8.95431 150 0 141.046 0 130V20Z"
-              fill="#F8FAFC"
-              stroke="#E2E8F0"
+              className="fill-white stroke-slate-200 dark:fill-[#111318] dark:stroke-white/10"
               strokeWidth="1.2"
             />
           </svg>
@@ -63,8 +62,8 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
         <div>
           <div
             className={cn(
-              "text-[10px] font-bold tracking-wider uppercase mb-2",
-              isActive ? "text-blue-200/90" : "text-slate-400",
+              "text-[10px] font-semibold tracking-wider uppercase mb-2",
+              isActive ? "text-slate-400 dark:text-zinc-400" : "text-slate-400 dark:text-zinc-500",
             )}
           >
             SHARED WITH
@@ -76,8 +75,10 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
                 key={owner.id || idx}
                 title={owner.name}
                 className={cn(
-                  "size-6 sm:size-7 rounded-full overflow-hidden flex items-center justify-center font-bold text-[10px] shadow-sm ring-2",
-                  isActive ? "ring-[#1D63ED]" : "ring-[#F8FAFC]",
+                  "size-6 sm:size-7 rounded-full overflow-hidden flex items-center justify-center font-bold text-[10px] shadow-2xs ring-2",
+                  isActive
+                    ? "ring-[#0B0D11] dark:ring-[#181C26]"
+                    : "ring-white dark:ring-[#111318]",
                   owner.avatarBg,
                 )}
               >
@@ -98,8 +99,8 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
                 className={cn(
                   "size-6 sm:size-7 rounded-full flex items-center justify-center text-[10px] font-semibold ring-2",
                   isActive
-                    ? "bg-blue-800 text-white ring-[#1D63ED]"
-                    : "bg-slate-200 text-slate-600 ring-[#F8FAFC]",
+                    ? "bg-slate-800 text-white ring-[#0B0D11] dark:bg-white/15 dark:ring-[#181C26]"
+                    : "bg-slate-100 dark:bg-[#161922] text-slate-700 dark:text-zinc-200 ring-white dark:ring-[#111318]",
                 )}
               >
                 +{folder.sharedWith.length - 5}
@@ -113,8 +114,10 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
           <div>
             <div
               className={cn(
-                "text-[10px] font-bold tracking-wider uppercase leading-none mb-1",
-                isActive ? "text-blue-200/90" : "text-slate-400",
+                "text-[10px] font-semibold tracking-wider uppercase leading-none mb-1",
+                isActive
+                  ? "text-slate-400 dark:text-zinc-400"
+                  : "text-slate-400 dark:text-zinc-500",
               )}
             >
               FOLDER
@@ -122,27 +125,14 @@ export function FolderCard({ folder, isActive = false, onClick }: FolderCardProp
             <div
               className={cn(
                 "text-sm sm:text-base font-bold tracking-tight truncate max-w-[180px]",
-                isActive ? "text-white" : "text-[#1D63ED] group-hover:text-blue-700",
+                isActive
+                  ? "text-white"
+                  : "text-slate-950 dark:text-zinc-100 group-hover:text-slate-700 dark:group-hover:text-white",
               )}
             >
               {folder.name}
             </div>
           </div>
-
-          {/* Mouse pointer icon on active card */}
-          {isActive && (
-            <div className="text-white opacity-90 pr-1 pb-0.5 animate-pulse">
-              <svg
-                viewBox="0 0 24 24"
-                className="size-4"
-                fill="currentColor"
-                stroke="white"
-                strokeWidth="1.2"
-              >
-                <path d="M7 2l12 11.5-6.5.5 3.5 7.5-2.5 1-3.5-7.5L7 18V2z" />
-              </svg>
-            </div>
-          )}
         </div>
       </div>
     </div>

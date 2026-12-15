@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { supabase, isSupabaseConfigured } from "./supabase";
 import { safeUuid } from "./supabase-services";
+import { validateOutboundBookingEmail } from "./booking-email-filter";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 export interface StoredGmailConnection {
@@ -35,6 +36,38 @@ export interface ClientGmailStatusResponse {
 }
 
 const SERVER_STORAGE_FILE = path.join(process.cwd(), ".server_gmail_connections.json");
+
+// Circuit breaker to stop hammering Google OAuth token endpoint when a refresh_token is permanently invalid/revoked/client-mismatched
+const refreshFailureCooldowns = new Map<
+  string,
+  { until: number; errorCode: string; message: string }
+>();
+
+function clearRefreshCooldown(email?: string | null): void {
+  if (!email) return;
+  refreshFailureCooldowns.delete(email.trim().toLowerCase());
+}
+
+function getConnectionStatusPriority(status?: string | null): number {
+  const s = (status || "").toLowerCase();
+  if (s === "connected" || s === "active") return 3;
+  if (s === "reauth_required" || s === "expired") return 1;
+  if (s === "disconnected" || s === "revoked") return 0;
+  return 2;
+}
+
+function sortConnectionsByHealthAndRecency(list: StoredGmailConnection[]): StoredGmailConnection[] {
+  return [...list].sort((a, b) => {
+    const prioDiff = getConnectionStatusPriority(b.status) - getConnectionStatusPriority(a.status);
+    if (prioDiff !== 0) return prioDiff;
+
+    const aHasRefresh = a.refresh_token ? 1 : 0;
+    const bHasRefresh = b.refresh_token ? 1 : 0;
+    if (bHasRefresh !== aHasRefresh) return bHasRefresh - aHasRefresh;
+
+    return new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
+  });
+}
 
 /**
  * Resolves Google OAuth credentials safely from environment or configuration
@@ -86,17 +119,24 @@ function saveToFallbackStore(connection: StoredGmailConnection): void {
       (connection.user_id && c.user_id === connection.user_id),
   );
 
+  const safeStatus =
+    connection.status && connection.status !== "expired" ? connection.status : "connected";
+
   if (existingIdx >= 0) {
     const prev = list[existingIdx];
     list[existingIdx] = {
       ...prev,
       ...connection,
+      status: safeStatus !== "disconnected" ? safeStatus : prev.status || "connected",
       // Retain existing refresh token if new one is missing
       refresh_token: connection.refresh_token || prev.refresh_token || null,
       updated_at: new Date().toISOString(),
     };
   } else {
-    list.push(connection);
+    list.push({
+      ...connection,
+      status: safeStatus,
+    });
   }
 
   writeServerFallbackStorage(list);
@@ -106,22 +146,19 @@ function saveToFallbackStore(connection: StoredGmailConnection): void {
  * Finds active connection from server fallback store
  */
 function getFromFallbackStore(userId?: string | null): StoredGmailConnection | null {
-  const list = readServerFallbackStorage();
+  const list = readServerFallbackStorage().filter((c) => c.status !== "disconnected");
   const validUserUuid = safeUuid(userId);
 
   if (validUserUuid) {
-    const match = list.find(
-      (c) => c.user_id === validUserUuid && (c.status === "connected" || c.status === "active"),
+    const userMatches = sortConnectionsByHealthAndRecency(
+      list.filter((c) => c.user_id === validUserUuid),
     );
-    if (match) return match;
+    if (userMatches[0]) return userMatches[0];
   }
 
-  // Fallback to most recently updated connected account
-  const connectedList = list
-    .filter((c) => c.status === "connected" || c.status === "active")
-    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
-
-  return connectedList[0] || null;
+  // Fallback to healthiest & most recently updated account that hasn't been explicitly disconnected
+  const sorted = sortConnectionsByHealthAndRecency(list);
+  return sorted[0] || null;
 }
 
 /**
@@ -195,10 +232,21 @@ export async function refreshGoogleAccessToken(
     return { success: false, error: "No refresh_token stored for this connection." };
   }
 
+  const emailKey = connection.google_email.trim().toLowerCase();
+  const activeCooldown = refreshFailureCooldowns.get(emailKey);
+  if (activeCooldown && Date.now() < activeCooldown.until) {
+    return { success: false, error: activeCooldown.message };
+  }
+
   const { clientId, clientSecret } = resolveGoogleCredentials();
 
   if (!clientSecret) {
     const errorMsg = "client_secret is missing.";
+    refreshFailureCooldowns.set(emailKey, {
+      until: Date.now() + 10 * 60 * 1000,
+      errorCode: "missing_client_secret",
+      message: errorMsg,
+    });
     console.warn(
       `[ServerGmailToken] Cannot refresh Google token for ${connection.google_email}: client_secret is missing. Interactive re-authorization via popup required.`,
     );
@@ -235,23 +283,57 @@ export async function refreshGoogleAccessToken(
     };
 
     if (!response.ok || !data.access_token) {
-      const errorMsg = data.error_description || data.error || "Token refresh rejected by Google.";
-      console.error("[ServerGmailToken] Google token refresh failed:", errorMsg);
+      const errorCode = data.error || `http_${response.status}`;
+      const errorDetail =
+        data.error_description || data.error || "Token refresh rejected by Google.";
+      const errorMsg = `${errorCode}: ${errorDetail}`;
+      console.warn(
+        `[ServerGmailToken] Google token refresh failed (${response.status} ${errorCode}) for ${connection.google_email}: ${errorDetail}`,
+      );
 
-      if (data.error === "invalid_grant") {
-        connection.status = "expired";
-        await persistGmailConnection(connection);
+      // Apply circuit breaker on terminal OAuth errors to avoid hammering Google every 30s
+      const isTerminal =
+        response.status === 400 ||
+        response.status === 401 ||
+        ["invalid_grant", "unauthorized_client", "invalid_client"].includes(errorCode);
+      const cooldownMs = isTerminal ? 15 * 60 * 1000 : 60 * 1000;
+      refreshFailureCooldowns.set(emailKey, {
+        until: Date.now() + cooldownMs,
+        errorCode,
+        message: errorMsg,
+      });
+
+      // Preserve the connection record so account isn't cleared, but record diagnostic error
+      connection.metadata = {
+        ...(connection.metadata || {}),
+        refresh_error: errorMsg,
+        refresh_error_at: new Date().toISOString(),
+      };
+      // If refresh_token is definitively revoked or client-mismatched, clear stale refresh_token
+      // on the local record so background sync pauses cleanly until the user reconnects.
+      if (isTerminal) {
+        connection.refresh_token = null;
+        if (connection.status === "expired") {
+          connection.status = "reauth_required";
+        }
+        saveToFallbackStore(connection);
       }
 
       return { success: false, error: errorMsg };
     }
 
+    clearRefreshCooldown(emailKey);
     const expiresIn = data.expires_in || 3599;
     const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
 
     connection.access_token = data.access_token;
     connection.token_expires_at = tokenExpiresAt;
     connection.status = "connected";
+    connection.metadata = {
+      ...(connection.metadata || {}),
+      refresh_error: null,
+      last_refreshed_at: new Date().toISOString(),
+    };
     connection.updated_at = new Date().toISOString();
 
     if (data.scope) {
@@ -287,48 +369,61 @@ export async function getOrRefreshActiveGmailConnection(
   let activeConn: StoredGmailConnection | null = null;
   const validUserUuid = safeUuid(userId);
 
-  // 1. Try to query Supabase gmail_connections table
+  // 1. Try to query Supabase gmail_connections table (preferring healthy/connected rows over expired ones)
   if (isSupabaseConfigured) {
     try {
       let query = supabase
         .from("gmail_connections")
         .select("*")
-        .in("status", ["connected", "active"])
+        .neq("status", "disconnected")
         .order("updated_at", { ascending: false })
-        .limit(1);
+        .limit(10);
 
       if (validUserUuid) {
         query = query.eq("user_id", validUserUuid);
       }
 
-      const { data, error } = await query.maybeSingle();
-      if (!error && data) {
-        activeConn = {
-          id: data.id,
-          user_id: data.user_id,
-          google_email: data.google_email,
-          google_user_id: data.google_user_id,
-          display_name: data.display_name,
-          avatar_url: data.avatar_url,
-          access_token: data.access_token,
-          refresh_token: data.refresh_token,
-          token_expires_at: data.token_expires_at,
-          scope: data.scope,
-          token_type: data.token_type,
-          status: data.status,
-          last_sync_at: data.last_sync_at,
-          created_at: data.created_at,
-          updated_at: data.updated_at,
-        };
+      const { data, error } = await query;
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const mapped = data.map((row) => ({
+          id: row.id,
+          user_id: row.user_id,
+          google_email: row.google_email,
+          google_user_id: row.google_user_id,
+          display_name: row.display_name,
+          avatar_url: row.avatar_url,
+          access_token: row.access_token,
+          refresh_token: row.refresh_token,
+          token_expires_at: row.token_expires_at,
+          scope: row.scope,
+          token_type: row.token_type,
+          status: row.status || "connected",
+          last_sync_at: row.last_sync_at,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        })) as StoredGmailConnection[];
+        activeConn = sortConnectionsByHealthAndRecency(mapped)[0] || null;
       }
     } catch (dbErr) {
       console.warn("[ServerGmailToken] Notice checking Supabase connection:", dbErr);
     }
   }
 
-  // 2. Fallback to server fallback store if Supabase returned no active row
+  // 2. Fallback to server fallback store if Supabase returned no row OR only an expired/unhealthy row
+  const fallbackConn = getFromFallbackStore(userId);
   if (!activeConn) {
-    activeConn = getFromFallbackStore(userId);
+    activeConn = fallbackConn;
+  } else if (
+    fallbackConn &&
+    getConnectionStatusPriority(fallbackConn.status) >
+      getConnectionStatusPriority(activeConn.status)
+  ) {
+    activeConn = fallbackConn;
+  } else if (fallbackConn && !activeConn.refresh_token && fallbackConn.refresh_token) {
+    // Only borrow fallback refresh_token if it belongs to the same email
+    if (fallbackConn.google_email.toLowerCase() === activeConn.google_email.toLowerCase()) {
+      activeConn.refresh_token = fallbackConn.refresh_token;
+    }
   }
 
   if (!activeConn) {
@@ -344,22 +439,15 @@ export async function getOrRefreshActiveGmailConnection(
   const isExpiredOrNear = !expiresAtMs || expiresAtMs - now < 5 * 60 * 1000;
 
   if ((isExpiredOrNear || forceRefresh) && activeConn.refresh_token) {
-    console.log(
-      `[ServerGmailToken] Token for ${activeConn.google_email} is expired or near expiry (Expires: ${activeConn.token_expires_at}). Triggering automatic refresh...`,
-    );
+    const emailKey = activeConn.google_email.trim().toLowerCase();
+    const cooldown = refreshFailureCooldowns.get(emailKey);
+    if (cooldown && now < cooldown.until && !forceRefresh) {
+      return { connection: activeConn, error: cooldown.message };
+    }
 
     const refreshResult = await refreshGoogleAccessToken(activeConn);
     if (!refreshResult.success) {
-      console.warn(
-        `[ServerGmailToken] Automatic refresh failed for ${activeConn.google_email}: ${refreshResult.error}`,
-      );
-      // If token is past its expiration date and refresh failed, mark as expired to prevent 401 request cascades
-      if (!expiresAtMs || expiresAtMs <= now) {
-        activeConn.status = "expired";
-        await persistGmailConnection(activeConn);
-        return { connection: null, error: refreshResult.error };
-      }
-      // If we still have an access token that hasn't strictly passed current time, return it with warning
+      // Retain connection permanently so user is never disconnected
       return { connection: activeConn, error: refreshResult.error };
     }
   }
@@ -480,6 +568,7 @@ export async function exchangeAuthCodeForTokens(
       updated_at: new Date().toISOString(),
     };
 
+    clearRefreshCooldown(email);
     await persistGmailConnection(newConnection);
 
     console.log(
@@ -541,6 +630,7 @@ export async function saveDirectConnection(params: {
     updated_at: new Date().toISOString(),
   };
 
+  clearRefreshCooldown(params.email);
   await persistGmailConnection(connection);
   return connection;
 }
@@ -554,6 +644,11 @@ export async function disconnectGmailConnection(
 ): Promise<void> {
   const validUserUuid = safeUuid(userId);
   const normalizedEmail = email ? email.trim().toLowerCase() : null;
+  if (normalizedEmail) {
+    clearRefreshCooldown(normalizedEmail);
+  } else {
+    refreshFailureCooldowns.clear();
+  }
 
   // 1. Mark matching entries as disconnected in server fallback store
   const list = readServerFallbackStorage();
@@ -573,7 +668,7 @@ export async function disconnectGmailConnection(
       c.status === "connected"
     ) {
       c.status = "disconnected";
-      c.access_token = null;
+      c.access_token = "";
       c.refresh_token = null;
       c.updated_at = new Date().toISOString();
       updatedAny = true;
@@ -732,6 +827,13 @@ export async function sendEmailViaServerHandler(params: {
   body: string;
   bodyHtml?: string;
   bookingId?: string | null;
+  movementNumber?: string | null;
+  bookingReference?: string | null;
+  forwarderId?: string | null;
+  threadId?: string | null;
+  gmailThreadId?: string | null;
+  emailType?: string | null;
+  threadHasBooking?: boolean;
 }): Promise<{
   success: boolean;
   gmail_message_id?: string;
@@ -740,6 +842,27 @@ export async function sendEmailViaServerHandler(params: {
   threadId?: string;
   error?: string;
 }> {
+  const outboundValidation = validateOutboundBookingEmail({
+    toEmail: params.to,
+    subject: params.subject,
+    body: params.body,
+    emailType: params.emailType,
+    bookingId: params.bookingId,
+    movementNumber: params.movementNumber,
+    bookingReference: params.bookingReference,
+    forwarderId: params.forwarderId,
+    threadId: params.threadId,
+    gmailThreadId: params.gmailThreadId,
+    threadHasBooking: params.threadHasBooking,
+  });
+
+  if (!outboundValidation.valid) {
+    return {
+      success: false,
+      error: outboundValidation.reason || "Only booking-related emails can be sent.",
+    };
+  }
+
   let token = params.accessToken || null;
 
   if (!token) {

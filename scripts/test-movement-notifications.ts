@@ -32,7 +32,8 @@ async function runTests() {
 
   // Test 3: Consolidated Movement Details Updated Notification
   console.log("\n[Test 3] Consolidated Movement Details Updated");
-  const consolidatedDetails = "POL: Karachi → Dubai · Vessel: MSC Maya · ETA: 2026-11-15 → 2026-11-18";
+  const consolidatedDetails =
+    "POL: Karachi → Dubai · Vessel: MSC Maya · ETA: 2026-11-15 → 2026-11-18";
   const detailsRes = await notifyMovementActivity({
     movementNumber: testMov,
     activity: "Movement Details Updated",

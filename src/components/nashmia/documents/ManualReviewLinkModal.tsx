@@ -1,27 +1,23 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
   AlertTriangle,
   FileText,
-  Link,
   Calendar,
-  Clock,
   ShieldCheck,
   CheckCircle2,
   Search,
-  Building2,
   Info,
   ChevronDown,
 } from "lucide-react";
-import type { DriveFile, DriveFileMetadata, CutOffDeadlineItem } from "./documents-data";
+import type { DriveFile, CutOffDeadlineItem } from "./documents-data";
 import { linkAndReviewDriveDocument } from "./documents-data";
 import { saveCutOffsForMovement } from "@/lib/movement-cutoff-service";
 import { getLocalBookings } from "@/lib/supabase-services";
-import { safeInsertNotification } from "@/lib/supabase-services";
 import { notifyMovementActivity } from "@/lib/notification-service";
-import { supabase } from "@/lib/supabase";
 import { LifecycleDropdownSelect } from "@/components/nashmia/common/LifecycleDropdownSelect";
+import { useVerticalSwipeGesture } from "@/hooks/use-vertical-swipe-gesture";
 
 interface ManualReviewLinkModalProps {
   isOpen: boolean;
@@ -40,13 +36,18 @@ const DOCUMENT_TYPES = [
   { id: "GENERAL", label: "General Logistics Document", category: "General" },
 ];
 
-export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
+export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = (props) => {
+  if (!props.isOpen || !props.document) return null;
+  return <ManualReviewLinkModalInner {...props} />;
+};
+
+const ManualReviewLinkModalInner: React.FC<ManualReviewLinkModalProps> = ({
   isOpen,
   onClose,
-  document,
+  document: docFile,
   onDocumentLinked,
 }) => {
-  const metadata = document?.metadata || {};
+  const metadata = docFile?.metadata || {};
   const unconfidentFields = metadata.unconfidentFields || [];
   const reviewReason =
     metadata.reviewReason ||
@@ -79,6 +80,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
   const [reviewerName, setReviewerName] = useState("Alex Rivera (Operations Lead)");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Movement suggestions from local/remote bookings
   const [availableMovements, setAvailableMovements] = useState<
@@ -86,8 +88,8 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
   >([]);
 
   useEffect(() => {
-    if (document) {
-      const meta = document.metadata || {};
+    if (docFile) {
+      const meta = docFile.metadata || {};
       const cutoffs = meta.cutOffDates || {};
       setMovementSearch(meta.movementNumber || "");
       setSelectedMovement(meta.movementNumber || "");
@@ -106,45 +108,53 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
       setPortCutoff(cutoffs.portCutoff || "");
       setGateCutoff(cutoffs.gateCutoff || "");
       setClosingDate(cutoffs.closingDate || "");
+      setFormError(null);
     }
-  }, [document]);
+  }, [docFile]);
 
   useEffect(() => {
+    const mapBookings = (
+      bookings: Array<{
+        id?: string;
+        movement_number?: string;
+        booking_reference?: string;
+        vessel_name?: string;
+        pol_name?: string;
+        origin?: string;
+        pod_name?: string;
+        destination?: string;
+      }>,
+    ) =>
+      bookings
+        .filter((b) => Boolean(b.movement_number || b.booking_reference))
+        .map((b) => ({
+          movementNumber: (b.movement_number || b.booking_reference) as string,
+          bookingId: b.id,
+          vessel: b.vessel_name,
+          port: `${b.pol_name || b.origin || ""} → ${b.pod_name || b.destination || ""}`,
+        }));
+
     try {
       const bookings = getLocalBookings();
-      const list = bookings.map((b) => ({
-        movementNumber: b.movement_number || b.booking_reference || "NASH-2026-0042",
-        bookingId: b.id,
-        vessel: b.vessel_name,
-        port: `${b.pol_name || b.origin || ""} → ${b.pod_name || b.destination || ""}`,
-      }));
-
-      // Ensure at least default active movement if empty
-      if (list.length === 0) {
-        list.push({
-          movementNumber: "NASH-2026-0042",
-          bookingId: "428b49e1-b1e0-4a87-a068-1e43cfa11042",
-          vessel: "MSC ISABELLA",
-          port: "Jebel Ali (AEJEA) → Rotterdam (NLRTM)",
-        });
-        list.push({
-          movementNumber: "NASH-2026-0089",
-          bookingId: "89a2341b-12e0-4a87-b068-1e43cfa11089",
-          vessel: "CMA CGM ANTOINE",
-          port: "Shanghai (CNSHA) → Hamburg (DEHAM)",
-        });
+      const list = mapBookings(bookings);
+      if (list.length > 0) {
+        setAvailableMovements(list);
+        return;
       }
-      setAvailableMovements(list);
     } catch {
-      setAvailableMovements([
-        {
-          movementNumber: "NASH-2026-0042",
-          bookingId: "428b49e1-b1e0-4a87-a068-1e43cfa11042",
-          vessel: "MSC ISABELLA",
-          port: "Jebel Ali (AEJEA) → Rotterdam (NLRTM)",
-        },
-      ]);
+      // Ignore cache read error
     }
+
+    fetch("/api/bookings?limit=50")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.bookings)) {
+          setAvailableMovements(mapBookings(json.bookings));
+        }
+      })
+      .catch(() => {
+        setAvailableMovements([]);
+      });
   }, []);
 
   useEffect(() => {
@@ -156,7 +166,42 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
     };
   }, [isOpen]);
 
-  if (!isOpen || !document) return null;
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const handleDragProgress = useCallback((progress: number) => {
+    const el = backdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
+  const { setElementRef, setHandleRef } = useVerticalSwipeGesture<HTMLDivElement>({
+    onDismiss: onClose,
+    enabled: isMobileViewport && isOpen && Boolean(docFile),
+    onDragProgress: handleDragProgress,
+  });
+
+  if (!isOpen || !docFile) return null;
 
   const filteredMovements = availableMovements.filter((m) =>
     m.movementNumber.toLowerCase().includes(movementSearch.toLowerCase()),
@@ -167,12 +212,14 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
     setMovementSearch(m.movementNumber);
     if (m.bookingId) setSelectedBookingId(m.bookingId);
     setShowDropdown(false);
+    setFormError(null);
   };
 
   const handleConfirmAndLink = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMovement && !movementSearch) {
-      alert("Please specify or select a Movement Number to link this document.");
+    setFormError(null);
+    if (!selectedMovement && !movementSearch.trim()) {
+      setFormError("Please specify or select a Movement Number to link this document.");
       return;
     }
 
@@ -208,8 +255,8 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            documentId: document.id,
-            bookingDocumentId: (document.metadata?.bookingDocumentId as string) || document.id,
+            documentId: docFile.id,
+            bookingDocumentId: (docFile.metadata?.bookingDocumentId as string) || docFile.id,
             movementNumber: finalMovementNumber,
             bookingId: selectedBookingId || undefined,
             documentType,
@@ -220,7 +267,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
         window.dispatchEvent(
           new CustomEvent("nashmia_document_linked", {
             detail: {
-              documentId: document.id,
+              documentId: docFile.id,
               movementNumber: finalMovementNumber,
             },
           }),
@@ -230,7 +277,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
       }
 
       // Update document locally
-      const updatedDoc = linkAndReviewDriveDocument(document.id, {
+      const updatedDoc = linkAndReviewDriveDocument(docFile.id, {
         movementNumber: finalMovementNumber,
         bookingId: selectedBookingId,
         documentType: documentType,
@@ -254,11 +301,11 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
               gateCutoff: cutOffDates.gateCutoff,
               closingDate: cutOffDates.closingDate,
               deadlines: cutOffDeadlines,
-              sourceDocumentId: document.id,
-              sourceDocumentName: document.name,
+              sourceDocumentId: docFile.id,
+              sourceDocumentName: docFile.name,
               sourceEmailId:
-                ((document.metadata as Record<string, unknown>)?.sourceEmailId as string) ||
-                ((document.metadata as Record<string, unknown>)?.emailMessageId as string) ||
+                ((docFile.metadata as Record<string, unknown>)?.sourceEmailId as string) ||
+                ((docFile.metadata as Record<string, unknown>)?.emailMessageId as string) ||
                 null,
               extractionStatus: "COMPLETED",
               reviewStatus: "MANUALLY_VERIFIED",
@@ -278,8 +325,8 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
           bookingId: selectedBookingId || undefined,
           movementNumber: finalMovementNumber,
           activity: "Document Linked",
-          details: `Document "${document.name}" was manually verified and linked to movement`,
-          documentName: document.name,
+          details: `Document "${docFile.name}" was manually verified and linked to movement`,
+          documentName: docFile.name,
           updatedBy: reviewerName,
           referenceNumber: finalMovementNumber,
         });
@@ -294,7 +341,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
       onClose();
     } catch (err) {
       console.error("[ManualReviewLinkModal] Error linking document:", err);
-      alert("An error occurred while linking the document. Please try again.");
+      setFormError("An error occurred while linking the document. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -303,38 +350,45 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
   return createPortal(
     <div
       id="manual-review-modal-backdrop"
-      className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
+      className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      onClick={onClose}
     >
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
+        ref={backdropRef}
+        className="fixed inset-0 bg-black/50 dark:bg-black/75 animate-modal-backdrop"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
         id="manual-review-modal-card"
+        ref={setElementRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative z-10 bg-white rounded-t-[28px] rounded-b-none sm:rounded-xl shadow-2xl border-t sm:border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-hidden my-0 sm:my-8 outline-none animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 duration-240 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col"
+        className="relative z-10 bg-white dark:bg-[#111318] rounded-t-[28px] rounded-b-none sm:rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] border-t sm:border border-slate-200/90 dark:border-white/10 w-full max-w-2xl max-h-[92dvh] sm:max-h-[92vh] overflow-y-auto overscroll-y-contain pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-0 my-0 sm:my-8 outline-none animate-sheet-mobile sm:animate-modal-card flex flex-col"
       >
         {/* Mobile Tactile Drag Handle */}
         <div
+          ref={setHandleRef}
           data-swipe-handle="true"
-          className="mx-auto pt-2.5 pb-1 flex h-6 w-full max-w-[140px] cursor-grab touch-none items-center justify-center sm:hidden select-none shrink-0 bg-amber-500/10"
+          className="group mx-auto pt-2 pb-1 flex h-8 w-full cursor-grab touch-none items-center justify-center sm:hidden active:cursor-grabbing select-none shrink-0 bg-white dark:bg-[#111318]"
           aria-label="Drag down to dismiss"
         >
-          <div className="h-1.5 w-12 rounded-full bg-amber-300" />
+          <div className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-white/25 transition-[width,background-color] duration-150 group-hover:bg-slate-400 group-active:w-14" />
         </div>
 
         {/* Modal Header */}
-        <div className="bg-amber-500/10 border-b border-amber-200/80 px-6 py-4 flex items-center justify-between">
+        <div
+          data-sheet-header="true"
+          className="bg-white dark:bg-[#111318] border-b border-slate-200/80 dark:border-white/10 px-6 py-4.5 pt-2 sm:pt-4.5 flex items-center justify-between"
+        >
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5 text-amber-600" />
+            <div className="size-9 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4.5 h-4.5 text-amber-600 dark:text-amber-400" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900 leading-tight">
+              <h2 className="text-base font-bold tracking-tight text-slate-950 dark:text-zinc-100 leading-tight">
                 Review &amp; Link Document
               </h2>
-              <p className="text-xs text-amber-800">
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                 Operator verification required &bull; Safely stored without guessing
               </p>
             </div>
@@ -343,50 +397,55 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
             id="btn-close-review-modal"
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+            aria-label="Close"
+            className="size-8 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleConfirmAndLink} className="p-6 space-y-6">
+        <form onSubmit={handleConfirmAndLink} className="p-6 space-y-5 bg-white dark:bg-[#111318]">
           {/* Document Summary Card */}
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 flex items-start gap-4">
-            <div className="w-10 h-10 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0 text-rose-600">
-              <FileText className="w-5 h-5" />
+          <div className="bg-white dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 rounded-xl p-4 flex items-start gap-3.5">
+            <div className="w-9 h-9 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] flex items-center justify-center shrink-0 text-slate-700 dark:text-zinc-300">
+              <FileText className="w-4.5 h-4.5" />
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-semibold text-slate-800 truncate">{document.name}</p>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                <p className="text-sm font-semibold text-slate-950 dark:text-zinc-100 truncate">
+                  {docFile.name}
+                </p>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 shrink-0">
                   <AlertTriangle className="w-3 h-3" />
                   Needs Review
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Size: {document.fileSize} &bull; Received: {document.lastModified} &bull; Sender:{" "}
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                Size: {docFile.fileSize} &bull; Received: {docFile.lastModified} &bull; Sender:{" "}
                 {metadata.forwarderName || metadata.senderEmail || "External Carrier / Forwarder"}
               </p>
 
               {/* Review Reasons */}
-              <div className="mt-2.5 p-2.5 bg-amber-50/80 border border-amber-200 rounded text-xs text-amber-900 space-y-1">
-                <div className="font-medium flex items-center gap-1.5 text-amber-800">
-                  <Info className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+              <div className="mt-2.5 p-2.5 bg-amber-50/50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 rounded-lg text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                <div className="font-medium flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                  <Info className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>Why manual review is required:</span>
                 </div>
-                <p className="pl-5 text-amber-900/90 leading-relaxed">{reviewReason}</p>
+                <p className="pl-5 text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                  {reviewReason}
+                </p>
                 {unconfidentFields.length > 0 && (
                   <div className="pl-5 flex flex-wrap gap-1.5 pt-1">
                     {unconfidentFields.map((f) => (
                       <span
                         key={f}
-                        className="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-amber-200/80 text-amber-900 rounded"
+                        className="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-white dark:bg-[#111318] border border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-300 rounded"
                       >
                         {f === "movement"
-                          ? "🔍 Unidentified Movement"
+                          ? "Unidentified Movement"
                           : f === "document_type"
-                            ? "📄 Ambiguous Document Type"
-                            : "⏰ Unclear Cut-Off Date"}
+                            ? "Ambiguous Document Type"
+                            : "Unclear Cut-Off Date"}
                       </span>
                     ))}
                   </div>
@@ -401,13 +460,13 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
             <div>
               <label
                 htmlFor="movement-search-input"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5"
+                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
               >
                 1. Link to Movement Number <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     id="movement-search-input"
                     type="text"
@@ -420,12 +479,12 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                       setShowDropdown(true);
                     }}
                     onFocus={() => setShowDropdown(true)}
-                    className="w-full pl-9 pr-8 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 font-medium text-slate-900 placeholder:text-slate-400"
+                    className="w-full h-9.5 pl-9 pr-8 text-sm bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 font-medium text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                   />
                   <button
                     type="button"
                     onClick={() => setShowDropdown(!showDropdown)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
                   >
                     <ChevronDown className="w-4 h-4" />
                   </button>
@@ -433,20 +492,26 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
 
                 {/* Dropdown Suggestions */}
                 {showDropdown && filteredMovements.length > 0 && (
-                  <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100">
+                  <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white dark:bg-[#14171F] border border-slate-200 dark:border-white/12 rounded-xl shadow-lg dark:shadow-[0_18px_40px_rgba(0,0,0,0.6)] max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06]">
                     {filteredMovements.map((m) => (
                       <button
                         key={m.movementNumber}
                         type="button"
                         onClick={() => handleSelectMovement(m)}
-                        className="w-full text-left px-3.5 py-2 hover:bg-amber-50 transition-colors flex items-center justify-between gap-2"
+                        className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <div>
-                          <p className="text-xs font-semibold text-slate-900">{m.movementNumber}</p>
-                          {m.port && <p className="text-[11px] text-slate-500">{m.port}</p>}
+                          <p className="text-xs font-semibold text-slate-950 dark:text-zinc-100 font-mono tabular-nums">
+                            {m.movementNumber}
+                          </p>
+                          {m.port && (
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                              {m.port}
+                            </p>
+                          )}
                         </div>
                         {m.vessel && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium shrink-0">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-300 font-medium shrink-0">
                             {m.vessel}
                           </span>
                         )}
@@ -455,7 +520,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                   </div>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
                 Select an existing active shipment or enter a custom Movement identifier.
               </p>
             </div>
@@ -463,7 +528,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
             {/* 2. Document Type */}
             <div>
               <LifecycleDropdownSelect
-                label="2. CONFIRM DOCUMENT TYPE *"
+                label="2. Confirm Document Type *"
                 value={documentType}
                 onChange={(val) => setDocumentType(val)}
                 options={DOCUMENT_TYPES.map((type) => ({
@@ -471,19 +536,19 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                   label: type.label,
                 }))}
                 placeholder="Select Document Type"
-                activeColor="teal"
-                triggerClassName="w-full text-sm h-10 font-medium"
+                activeColor="slate"
+                triggerClassName="w-full text-sm h-9.5 font-medium"
               />
             </div>
 
-            {/* 3. Cut-Off Date Deadlines (Visible when Cut-Off Notice is selected) */}
+            {/* 3. Cut-Off Date Deadlines */}
             {documentType === "CUT_OFF_NOTICE" && (
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                  <Calendar className="w-4 h-4 text-amber-600" />
+              <div className="p-4 bg-white dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 rounded-xl space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-950 dark:text-zinc-100">
+                  <Calendar className="w-4 h-4 text-slate-700 dark:text-zinc-300" />
                   <span>3. Verify Cut-Off Deadlines for this Movement</span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                   Enter or verify the cut-off dates parsed from the forwarder document. Do not leave
                   ambiguous dates.
                 </p>
@@ -492,23 +557,23 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                   <div>
                     <label
                       htmlFor="si-cutoff-input"
-                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                      className="block text-[11px] font-medium text-slate-700 dark:text-zinc-300 mb-1"
                     >
                       SI (Shipping Instructions) Cut-Off
                     </label>
                     <input
                       id="si-cutoff-input"
                       type="text"
-                      placeholder="e.g. 19 Sep 2026 4:00 PM"
+                      placeholder="e.g. 2026-11-20 16:00"
                       value={siCutoff}
                       onChange={(e) => setSiCutoff(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded focus:ring-1 focus:ring-amber-500 text-slate-800"
+                      className="w-full h-9 px-2.5 text-xs bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="vgm-cutoff-input"
-                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                      className="block text-[11px] font-medium text-slate-700 dark:text-zinc-300 mb-1"
                     >
                       VGM (Verified Gross Mass) Cut-Off
                     </label>
@@ -518,13 +583,13 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                       placeholder="e.g. 20 Sep 2026 12:00 PM"
                       value={vgmCutoff}
                       onChange={(e) => setVgmCutoff(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded focus:ring-1 focus:ring-amber-500 text-slate-800"
+                      className="w-full h-9 px-2.5 text-xs bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="port-cutoff-input"
-                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                      className="block text-[11px] font-medium text-slate-700 dark:text-zinc-300 mb-1"
                     >
                       Port / Terminal Cut-Off
                     </label>
@@ -534,13 +599,13 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                       placeholder="e.g. 21 Sep 2026 6:00 PM"
                       value={portCutoff}
                       onChange={(e) => setPortCutoff(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded focus:ring-1 focus:ring-amber-500 text-slate-800"
+                      className="w-full h-9 px-2.5 text-xs bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="gate-cutoff-input"
-                      className="block text-[11px] font-medium text-slate-700 mb-1"
+                      className="block text-[11px] font-medium text-slate-700 dark:text-zinc-300 mb-1"
                     >
                       Gate / Cargo Closing
                     </label>
@@ -550,7 +615,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                       placeholder="e.g. 21 Sep 2026 12:00 PM"
                       value={gateCutoff}
                       onChange={(e) => setGateCutoff(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded focus:ring-1 focus:ring-amber-500 text-slate-800"
+                      className="w-full h-9 px-2.5 text-xs bg-white dark:bg-[#111318] border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                     />
                   </div>
                 </div>
@@ -561,7 +626,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
             <div>
               <label
                 htmlFor="reviewer-name-input"
-                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5"
+                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
               >
                 4. Authorized Operator
               </label>
@@ -570,18 +635,25 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
                 type="text"
                 value={reviewerName}
                 onChange={(e) => setReviewerName(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-700 font-medium"
+                className="w-full h-9.5 px-3 text-xs bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 text-slate-900 dark:text-zinc-100 font-medium"
               />
             </div>
           </div>
 
+          {formError && (
+            <div className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-300 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           {/* Modal Actions */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+          <div className="pt-4 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2.5">
             <button
               id="btn-cancel-review"
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+              className="h-9.5 px-4 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/[0.06] rounded-lg transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -589,7 +661,7 @@ export const ManualReviewLinkModal: React.FC<ManualReviewLinkModalProps> = ({
               id="btn-confirm-link-document"
               type="submit"
               disabled={isSubmitting || (!selectedMovement && !movementSearch)}
-              className="px-5 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-xs flex items-center gap-2 transition-colors"
+              className="h-9.5 px-5 text-xs font-semibold text-white dark:text-slate-950 bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               {isSubmitting ? "Linking Document..." : "Confirm & Link to Movement"}

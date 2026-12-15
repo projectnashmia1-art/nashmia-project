@@ -10,6 +10,7 @@ import firebaseConfig from "../../firebase-applet-config.json";
 import { supabase, isSupabaseConfigured } from "./supabase";
 import { safeUuid } from "./supabase-services";
 import { classifyConfirmationDeterministic } from "./forwarder-confirmation-detector";
+import { isBookingRelatedEmail, validateOutboundBookingEmail } from "./booking-email-filter";
 import type { EmailMessageRecord, EmailStatus } from "@/types/email.types";
 
 export const GMAIL_SCOPES = [
@@ -374,6 +375,32 @@ async function ensureGoogleIdentityServicesLoaded(): Promise<void> {
   });
 }
 
+let cachedOAuthClientId: string | null = null;
+
+async function resolveFrontendGoogleClientId(): Promise<string> {
+  if (cachedOAuthClientId) return cachedOAuthClientId;
+  const fallbackClientId =
+    (firebaseConfig as { oAuthClientId?: string })?.oAuthClientId ||
+    "1052262935067-h1o99oo3pauajsoafi5va9flit9ntvvv.apps.googleusercontent.com";
+
+  try {
+    const res = await fetch("/api/gmail/oauth-config", {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { clientId?: string };
+      if (data.clientId && data.clientId.trim()) {
+        cachedOAuthClientId = data.clientId.trim();
+        return cachedOAuthClientId;
+      }
+    }
+  } catch {
+    // Fall back to firebaseConfig if backend config endpoint unreachable
+  }
+
+  return fallbackClientId;
+}
+
 /**
  * Connects to Gmail via Google OAuth.
  * Uses Google Identity Services (GIS) initTokenClient for direct client-side token acquisition.
@@ -393,14 +420,118 @@ export async function connectGmailAccount(userId?: string | null): Promise<{
   try {
     isConnecting = true;
 
-    // Dynamically ensure Google Identity Services script is available on-demand
-    await ensureGoogleIdentityServicesLoaded();
+    // Dynamically ensure Google Identity Services script and unified clientId are available on-demand
+    const [, googleClientId] = await Promise.all([
+      ensureGoogleIdentityServicesLoaded(),
+      resolveFrontendGoogleClientId(),
+    ]);
 
-    const googleClientId =
-      (firebaseConfig as { oAuthClientId?: string })?.oAuthClientId ||
-      "1052262935067-h1o99oo3pauajsoafi5va9flit9ntvvv.apps.googleusercontent.com";
+    // 1. Primary: Google Identity Services Code Client (obtains permanent refresh_token via /api/gmail/oauth/exchange)
+    if (typeof window !== "undefined" && window.google?.accounts?.oauth2?.initCodeClient) {
+      try {
+        console.log(
+          "[GmailService] Initiating Google Identity Services code client for permanent offline sync...",
+        );
+        const codeResponse = await new Promise<{ code: string }>((resolve, reject) => {
+          try {
+            const client = window.google!.accounts!.oauth2!.initCodeClient!({
+              client_id: googleClientId,
+              scope: GMAIL_SCOPES.join(" "),
+              ux_mode: "popup",
+              select_account: true,
+              callback: (response) => {
+                if (response.code) {
+                  resolve({ code: response.code });
+                } else {
+                  reject(
+                    new Error(
+                      response.error_description ||
+                        response.error ||
+                        "Google authorization was not completed.",
+                    ),
+                  );
+                }
+              },
+              error_callback: (err) => {
+                reject(err);
+              },
+            });
+            client.requestCode();
+          } catch (initCodeErr) {
+            reject(initCodeErr);
+          }
+        });
 
-    // 1. Primary: Google Identity Services Token Client (official client-side Workspace flow)
+        if (codeResponse?.code) {
+          const exchangeRes = await fetch("/api/gmail/oauth/exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              code: codeResponse.code,
+              redirectUri: "postmessage",
+              userId,
+            }),
+          });
+
+          if (exchangeRes.ok) {
+            const exchangeData = (await exchangeRes.json()) as {
+              success: boolean;
+              accessToken?: string;
+              email?: string;
+              displayName?: string;
+              avatarUrl?: string;
+              tokenExpiresAt?: string;
+            };
+
+            if (exchangeData.success && exchangeData.accessToken) {
+              cachedAccessToken = exchangeData.accessToken;
+              cachedTokenExpiresAt = exchangeData.tokenExpiresAt
+                ? new Date(exchangeData.tokenExpiresAt).getTime()
+                : Date.now() + 3500 * 1000;
+              cachedGoogleUser = {
+                email: exchangeData.email || "",
+                displayName: exchangeData.displayName || exchangeData.email || "Gmail User",
+                photoURL: exchangeData.avatarUrl,
+                uid: "",
+              };
+
+              persistCachedGmailStatus({
+                isConnected: true,
+                email: exchangeData.email || null,
+                displayName: exchangeData.displayName || null,
+                avatarUrl: exchangeData.avatarUrl || null,
+                lastSyncAt: new Date().toISOString(),
+              });
+
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(
+                  new CustomEvent("nashmia_gmail_connected", {
+                    detail: {
+                      email: exchangeData.email,
+                      displayName: exchangeData.displayName,
+                      avatarUrl: exchangeData.avatarUrl,
+                      timestamp: Date.now(),
+                    },
+                  }),
+                );
+              }
+
+              return {
+                success: true,
+                accessToken: cachedAccessToken,
+                email: exchangeData.email || "",
+                displayName: exchangeData.displayName || exchangeData.email || "Gmail User",
+                avatarUrl: exchangeData.avatarUrl,
+              };
+            }
+          }
+        }
+      } catch (codeErr) {
+        console.warn("[GmailService] GIS code client notice, proceeding to token client:", codeErr);
+      }
+    }
+
+    // 2. Secondary: Google Identity Services Token Client
     if (typeof window !== "undefined" && window.google?.accounts?.oauth2?.initTokenClient) {
       try {
         console.log("[GmailService] Initiating Google Identity Services token client...");
@@ -750,7 +881,7 @@ export async function fetchGmailConnectionState(
       let query = supabase
         .from("gmail_connections")
         .select("*")
-        .eq("status", "connected")
+        .neq("status", "disconnected")
         .order("updated_at", { ascending: false })
         .limit(1);
 
@@ -773,13 +904,15 @@ export async function fetchGmailConnectionState(
           photoURL: data.avatar_url || undefined,
           uid: data.google_user_id || "",
         };
-        return {
+        const statusResult: GmailConnectionStatus = {
           isConnected: true,
           email: data.google_email,
           displayName: data.display_name,
           avatarUrl: data.avatar_url,
           lastSyncAt: data.last_sync_at,
         };
+        persistCachedGmailStatus(statusResult);
+        return statusResult;
       }
     } catch (err) {
       console.warn("[GmailService] Error fetching gmail_connections fallback:", err);
@@ -787,14 +920,22 @@ export async function fetchGmailConnectionState(
   }
 
   // 3. In-memory cache fallback
-  if (cachedAccessToken && cachedGoogleUser) {
-    return {
+  if (cachedGoogleUser && cachedGoogleUser.email) {
+    const statusResult: GmailConnectionStatus = {
       isConnected: true,
       email: cachedGoogleUser.email,
       displayName: cachedGoogleUser.displayName,
       avatarUrl: cachedGoogleUser.photoURL || null,
       lastSyncAt: new Date().toISOString(),
     };
+    persistCachedGmailStatus(statusResult);
+    return statusResult;
+  }
+
+  // 4. LocalStorage cached state fallback (preserves connection across page refresh / cold start)
+  const cachedLocal = getCachedGmailConnectionState();
+  if (cachedLocal?.isConnected && cachedLocal.email) {
+    return cachedLocal;
   }
 
   return {
@@ -819,13 +960,35 @@ export async function sendEmailDirectlyViaGmail(params: {
   body: string;
   bodyHtml?: string;
   bookingId?: string | null;
+  movementNumber?: string | null;
+  bookingReference?: string | null;
   forwarderId?: string | null;
+  threadId?: string | null;
+  gmailThreadId?: string | null;
+  emailType?: string | null;
   userId?: string | null;
 }): Promise<{
   success: boolean;
   gmailMessageId: string;
   gmailThreadId: string;
 }> {
+  const outboundValidation = validateOutboundBookingEmail({
+    toEmail: params.toEmail,
+    subject: params.subject,
+    body: params.body,
+    emailType: params.emailType,
+    bookingId: params.bookingId,
+    movementNumber: params.movementNumber,
+    bookingReference: params.bookingReference,
+    forwarderId: params.forwarderId,
+    threadId: params.threadId,
+    gmailThreadId: params.gmailThreadId,
+  });
+
+  if (!outboundValidation.valid) {
+    throw new Error(outboundValidation.reason || "Only booking-related emails can be sent.");
+  }
+
   console.log("[GmailService] sendEmailDirectlyViaGmail called with payload params:", {
     fromEmail: params.fromEmail,
     fromName: params.fromName,
@@ -1358,14 +1521,26 @@ export async function fetchLiveGmailMessages(options?: {
   });
 
   const resolved = await Promise.all(detailPromises);
-  const finalMessages = resolved.filter((m): m is GmailFetchedMessage => m !== null);
+  const rawMessages = resolved.filter((m): m is GmailFetchedMessage => m !== null);
 
-  if (finalMessages.length > 0) {
-    cachedLiveMessages = finalMessages;
-    cachedLiveMessagesFetchedAt = Date.now();
-  }
+  // Strictly keep only booking-related emails
+  const finalMessages = rawMessages.filter((msg) => {
+    const check = isBookingRelatedEmail({
+      subject: msg.subject,
+      body: msg.body,
+      snippet: msg.snippet,
+      fromEmail: msg.fromEmail || msg.from,
+      fromName: msg.fromName,
+      toEmail: msg.toEmail || msg.to,
+      attachments: msg.attachments || [],
+    });
+    return check.isBookingEmail;
+  });
 
-  return finalMessages.length > 0 ? finalMessages : cachedLiveMessages;
+  cachedLiveMessages = finalMessages;
+  cachedLiveMessagesFetchedAt = Date.now();
+
+  return finalMessages;
 }
 
 /**
@@ -1441,6 +1616,20 @@ export function mapGmailMessageToEmailRecord(
     data: att.data,
   }));
 
+  const bookingCheck = isBookingRelatedEmail({
+    subject: msg.subject,
+    body: msg.body,
+    snippet: msg.snippet,
+    fromEmail,
+    fromName,
+    toEmail,
+    movementNumber: bookingReference,
+    bookingReference,
+    attachments: realAttachments,
+  });
+
+  const resolvedRef = bookingReference || bookingCheck.extractedReference || null;
+
   return {
     id: `gmail-${msg.id}`,
     threadId: `gmail-th-${msg.threadId}`,
@@ -1455,8 +1644,8 @@ export function mapGmailMessageToEmailRecord(
     snippet: msg.snippet || (msg.body ? msg.body.slice(0, 140) : ""),
     emailType: isConfirmed
       ? "BOOKING_CONFIRMATION"
-      : bookingReference
-        ? "BOOKING_REQUEST"
+      : bookingCheck.isBookingEmail
+        ? bookingCheck.detectedType
         : "GENERAL",
     status: isDraft ? "DRAFT" : "SENT",
     direction,
@@ -1465,8 +1654,8 @@ export function mapGmailMessageToEmailRecord(
     createdAt: parsedDate,
     updatedAt: parsedDate,
     sentAt: isSent ? parsedDate : null,
-    bookingReference,
-    movementNumber: bookingReference,
+    bookingReference: resolvedRef,
+    movementNumber: resolvedRef,
     confirmationStatus,
     confirmationConfidence: detResult?.confidence,
     confirmationReason: detResult?.reason,

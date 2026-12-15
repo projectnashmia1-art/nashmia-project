@@ -1,12 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  Calendar as CalendarIcon,
-  Check,
-  ArrowRight,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, Calendar as CalendarIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface NashmiaCustomDatePickerProps {
@@ -18,7 +11,6 @@ interface NashmiaCustomDatePickerProps {
   className?: string;
 }
 
-const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = ({
@@ -209,10 +201,10 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
       {/* Label */}
       {label && (
         <div className="mb-2 flex items-center justify-between">
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
-            {label} {required && <span className="text-rose-500">*</span>}
+          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
+            {label} {required && <span className="text-rose-500 dark:text-rose-400">*</span>}
           </label>
-          <span className="rounded-md bg-[#6A80A9]/10 px-2 py-0.5 text-[10.5px] font-semibold text-[#6A80A9]">
+          <span className="rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-zinc-300">
             {value && (value.includes("to") || value.includes("-"))
               ? "Date Range (Flex Window)"
               : "Specific Date"}
@@ -225,20 +217,22 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          "flex w-full items-center justify-between rounded-[18px] border bg-white/95 px-4 py-3.5 text-sm font-medium transition-all duration-200 text-left",
-          "shadow-xs hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6A80A9]/20",
-          isOpen ? "border-[#6A80A9] ring-2 ring-[#6A80A9]/20" : "border-slate-200/90",
-          error && !value ? "border-rose-400 bg-rose-50/30" : "",
+          "flex w-full items-center justify-between rounded-xl border bg-white dark:bg-[#161922] px-4 py-3.5 text-sm font-medium transition-all duration-150 text-left cursor-pointer",
+          "hover:border-slate-300 dark:hover:border-white/20 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10",
+          isOpen
+            ? "border-slate-950 dark:border-white/30 ring-2 ring-slate-950/10 dark:ring-white/10"
+            : "border-slate-200 dark:border-white/10",
+          error && !value ? "border-rose-400 dark:border-rose-500/60 bg-rose-50/30 dark:bg-rose-500/10" : "",
         )}
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#E8F1F3] text-[#24828E]">
-            <CalendarIcon className="size-4 stroke-[2]" />
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100">
+            <CalendarIcon className="size-3.5 stroke-[2]" />
           </div>
           <span
             className={cn(
-              "text-[13.5px] truncate",
-              value ? "font-semibold text-slate-900" : "text-slate-400 font-normal",
+              "text-[13.5px] truncate tabular-nums",
+              value ? "font-semibold text-slate-950 dark:text-zinc-100" : "text-slate-400 dark:text-zinc-500 font-normal",
             )}
           >
             {value
@@ -248,36 +242,38 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
         </div>
         <ChevronDown
           className={cn(
-            "size-4 shrink-0 text-slate-400 transition-transform duration-200 ml-2",
-            isOpen && "rotate-180 text-black",
+            "size-4 shrink-0 text-slate-400 dark:text-zinc-500 transition-transform duration-200 ml-2",
+            isOpen && "rotate-180 text-slate-950 dark:text-zinc-100",
           )}
         />
       </button>
 
-      {error && !value && <p className="mt-1 text-[11px] font-medium text-rose-500">{error}</p>}
+      {error && !value && (
+        <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">{error}</p>
+      )}
 
-      {/* Floating Dropdown Calendar Popup with Single & Range Support (Compact & Clean) */}
+      {/* Floating Dropdown Calendar Popup with Single & Range Support */}
       {isOpen && (
         <div
           className={cn(
-            "absolute z-50 mt-1.5 w-[290px] sm:w-[305px] rounded-[20px] border border-slate-200/90 bg-white p-3.5",
-            "shadow-[0_16px_40px_rgba(15,23,42,0.12),0_2px_8px_rgba(15,23,42,0.04)] select-none",
+            "absolute z-50 mt-1.5 w-[290px] sm:w-[305px] rounded-2xl border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#14171F] p-3.5",
+            "shadow-[0_20px_50px_rgba(15,23,42,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] select-none",
             "animate-in fade-in zoom-in-95 duration-150",
           )}
         >
           {/* Mode Switcher Tabs (Date Range vs Single Date) */}
-          <div className="mb-2.5 flex rounded-lg bg-slate-100 p-0.5">
+          <div className="mb-2.5 flex rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] p-0.5 gap-0.5">
             <button
               type="button"
               onClick={() => setPickerMode("range")}
               className={cn(
-                "flex-1 rounded-md py-1 text-[11px] font-bold transition-all text-center",
+                "flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors text-center cursor-pointer",
                 pickerMode === "range"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-500 hover:text-slate-800",
+                  ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                  : "text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-zinc-100",
               )}
             >
-              📅 Date Range
+              Date Range
             </button>
             <button
               type="button"
@@ -289,10 +285,10 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
                 }
               }}
               className={cn(
-                "flex-1 rounded-md py-1 text-[11px] font-bold transition-all text-center",
+                "flex-1 rounded-md py-1 text-[11px] font-semibold transition-colors text-center cursor-pointer",
                 pickerMode === "single"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-500 hover:text-slate-800",
+                  ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                  : "text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-zinc-100",
               )}
             >
               Single Date
@@ -301,14 +297,14 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
 
           {/* Range Summary Banner when in range mode */}
           {pickerMode === "range" && (
-            <div className="mb-2.5 rounded-lg border border-[#6A80A9]/20 bg-[#E8F1F3]/80 px-2.5 py-1.5 text-xs">
-              <div className="flex items-center justify-between text-[11px] font-medium text-slate-700">
-                <span className="font-bold text-[#6A80A9] uppercase tracking-wider text-[10px]">
-                  Range:
+            <div className="mb-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2.5 py-1.5 text-xs">
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-700 dark:text-zinc-300">
+                <span className="font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider text-[10px]">
+                  Range
                 </span>
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-slate-950 dark:text-zinc-100 tabular-nums">
                   {rangeStart ? rangeStart.slice(5) : "Start"}
-                  {"  →  "}
+                  {" → "}
                   {rangeEnd ? rangeEnd.slice(5) : "End"}
                 </span>
               </div>
@@ -321,33 +317,32 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
             <button
               type="button"
               onClick={() => setIsMonthSelectorOpen(!isMonthSelectorOpen)}
-              className="flex items-center gap-1 text-[13.5px] font-bold text-slate-900 transition-colors hover:text-[#6A80A9]"
+              className="flex items-center gap-1 text-[13.5px] font-bold text-slate-950 dark:text-zinc-100 transition-colors hover:text-slate-700 dark:hover:text-zinc-300 cursor-pointer"
             >
               <span>
-                {currentYear}년 {currentMonth + 1}월 (
                 {new Date(currentYear, currentMonth, 1).toLocaleString("en-GB", {
-                  month: "short",
+                  month: "long",
+                  year: "numeric",
                 })}
-                )
               </span>
-              <ChevronDown className="size-3.5 text-slate-400" />
+              <ChevronDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
             </button>
 
             {/* Navigation Pill `< | >` */}
-            <div className="flex items-center rounded-full border border-slate-200/90 bg-white px-1 py-0.5 shadow-xs">
+            <div className="flex items-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1 py-0.5">
               <button
                 type="button"
                 onClick={handlePrevMonth}
-                className="flex size-5 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-black"
+                className="flex size-5 items-center justify-center rounded text-slate-600 dark:text-zinc-400 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white cursor-pointer"
                 aria-label="Previous Month"
               >
                 <ChevronLeft className="size-3.5 stroke-[2]" />
               </button>
-              <span className="mx-0.5 h-2.5 w-px bg-slate-200" />
+              <span className="mx-0.5 h-2.5 w-px bg-slate-200 dark:bg-white/10" />
               <button
                 type="button"
                 onClick={handleNextMonth}
-                className="flex size-5 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-black"
+                className="flex size-5 items-center justify-center rounded text-slate-600 dark:text-zinc-400 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white cursor-pointer"
                 aria-label="Next Month"
               >
                 <ChevronRight className="size-3.5 stroke-[2]" />
@@ -367,13 +362,13 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
                     setIsMonthSelectorOpen(false);
                   }}
                   className={cn(
-                    "rounded-lg py-1.5 text-[11px] font-semibold transition-all",
+                    "rounded-lg py-1.5 text-[11px] font-semibold transition-colors cursor-pointer",
                     currentMonth === i
-                      ? "bg-[#6A80A9] text-white shadow-xs"
-                      : "bg-slate-50 text-slate-700 hover:bg-slate-100",
+                      ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950"
+                      : "border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06]",
                   )}
                 >
-                  {i + 1}월 ({new Date(2026, i, 1).toLocaleString("en-GB", { month: "short" })})
+                  {new Date(2026, i, 1).toLocaleString("en-GB", { month: "short" })}
                 </button>
               ))}
             </div>
@@ -382,14 +377,17 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
               {/* Day of Week Row */}
               <div className="grid grid-cols-7 text-center pb-1">
                 {WEEKDAYS_EN.map((day, idx) => (
-                  <div key={idx} className="text-[10.5px] font-semibold text-slate-400 py-0.5">
+                  <div
+                    key={idx}
+                    className="text-[10.5px] font-semibold text-slate-400 dark:text-zinc-500 py-0.5"
+                  >
                     {day}
                   </div>
                 ))}
               </div>
 
               {/* Days Grid */}
-              <div className="grid grid-cols-7 gap-y-0.5 text-center">
+              <div className="grid grid-cols-7 gap-y-0.5 text-center tabular-nums">
                 {/* Empty cells before month starts */}
                 {Array.from({ length: firstDayOfWeek }).map((_, idx) => (
                   <div key={`empty-${idx}`} className="size-7 sm:size-8" />
@@ -409,21 +407,21 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
                       key={day}
                       className={cn(
                         "relative flex size-7 sm:size-8 items-center justify-center",
-                        inBetween && "bg-[#E8F1F3]/90",
-                        isStart && rangeEnd && "rounded-l-full bg-[#E8F1F3]/90",
-                        isEnd && rangeStart && "rounded-r-full bg-[#E8F1F3]/90",
+                        inBetween && "bg-slate-100 dark:bg-white/10",
+                        isStart && rangeEnd && "rounded-l-lg bg-slate-100 dark:bg-white/10",
+                        isEnd && rangeStart && "rounded-r-lg bg-slate-100 dark:bg-white/10",
                       )}
                     >
                       <button
                         type="button"
                         onClick={() => handleSelectDay(day)}
                         className={cn(
-                          "size-7 sm:size-7.5 rounded-full text-[11.5px] font-medium transition-all duration-150 flex items-center justify-center z-10",
+                          "size-7 sm:size-7.5 rounded-lg text-[11.5px] font-medium transition-colors flex items-center justify-center z-10 cursor-pointer",
                           isStart || isEnd || isSingleSelected
-                            ? "bg-[#6A80A9] text-white font-bold shadow-xs scale-105"
+                            ? "bg-slate-950 dark:bg-white text-white dark:text-slate-950 font-bold"
                             : inBetween
-                              ? "text-slate-900 font-semibold hover:bg-[#6A80A9]/30"
-                              : "text-slate-800 hover:bg-[#E8F1F3] hover:text-[#6A80A9]",
+                              ? "text-slate-950 dark:text-zinc-100 font-semibold hover:bg-slate-200 dark:hover:bg-white/15"
+                              : "text-slate-800 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white",
                         )}
                       >
                         {day}
@@ -431,7 +429,7 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
 
                       {/* Small Today Dot Indicator */}
                       {isToday && !isStart && !isEnd && (
-                        <span className="absolute bottom-0.5 size-1 rounded-full bg-[#6A80A9]" />
+                        <span className="absolute bottom-0.5 size-1 rounded-full bg-slate-950 dark:bg-white" />
                       )}
                     </div>
                   );
@@ -439,7 +437,7 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
               </div>
 
               {/* Dropdown Bottom Actions */}
-              <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
+              <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 dark:border-white/[0.06] pt-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -448,14 +446,14 @@ export const NashmiaCustomDatePicker: React.FC<NashmiaCustomDatePickerProps> = (
                     setRangeEnd("");
                     onChange(todayStr);
                   }}
-                  className="text-[11px] font-semibold text-[#6A80A9] hover:underline"
+                  className="text-[11px] font-semibold text-slate-950 dark:text-zinc-100 hover:underline cursor-pointer"
                 >
                   Today
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="rounded-md bg-black px-3 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 transition-colors"
+                  className="rounded-lg bg-slate-950 dark:bg-white px-3 py-1 text-[11px] font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
                 >
                   Done
                 </button>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import {
   Receipt,
   Plus,
@@ -22,10 +22,19 @@ import {
 import { RateCardsToolbar } from "./RateCardsToolbar";
 import { RateCardsTable } from "./RateCardsTable";
 import { RateCardsGridView } from "./RateCardsGridView";
-import { RateCardModal } from "./RateCardModal";
-import { RateCardDetailDrawer } from "./RateCardDetailDrawer";
+import { useVerticalSwipeGesture } from "@/hooks/use-vertical-swipe-gesture";
 import type { FullRateCardRecord } from "@/types/rate-card.types";
 import type { RateCardFormValues } from "@/lib/rate-cards-data";
+
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadRateCardModal = () =>
+  import("./RateCardModal").then((m) => ({ default: m.RateCardModal }));
+const loadRateCardDetailDrawer = () =>
+  import("./RateCardDetailDrawer").then((m) => ({ default: m.RateCardDetailDrawer }));
+
+const RateCardModal = lazy(loadRateCardModal);
+const RateCardDetailDrawer = lazy(loadRateCardDetailDrawer);
 
 interface RateCardsPageProps {
   onOpenMobileMenu?: () => void;
@@ -58,6 +67,52 @@ export function RateCardsPage({ onOpenMobileMenu }: RateCardsPageProps) {
 
   // Delete Confirmation State
   const [deleteCandidate, setDeleteCandidate] = useState<{ id: string; name: string } | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
+
+  useEffect(() => {
+    const c1 = scheduleIdlePreload("RateCardDetailDrawer", loadRateCardDetailDrawer, 250);
+    const c2 = scheduleIdlePreload("RateCardModal", loadRateCardModal, 400);
+    if (typeof window === "undefined") {
+      return () => {
+        c1();
+        c2();
+      };
+    }
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => {
+      c1();
+      c2();
+      mq.removeEventListener("change", update);
+    };
+  }, []);
+
+  const deleteBackdropRef = useRef<HTMLDivElement>(null);
+  const handleDeleteDragProgress = useCallback((progress: number) => {
+    const el = deleteBackdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
+  const { setElementRef: setDeleteSheetRef, setHandleRef: setDeleteHandleRef } =
+    useVerticalSwipeGesture<HTMLDivElement>({
+      onDismiss: () => setDeleteCandidate(null),
+      enabled: isMobileViewport && Boolean(deleteCandidate),
+      onDragProgress: handleDeleteDragProgress,
+    });
 
   // Forwarder options for dropdown
   const forwardersOptions = useMemo(() => {
@@ -220,7 +275,7 @@ export function RateCardsPage({ onOpenMobileMenu }: RateCardsPageProps) {
   };
 
   return (
-    <div className="relative z-10 w-full min-w-0 max-w-full space-y-6 text-slate-900 pb-12">
+    <div className="relative z-10 w-full min-w-0 max-w-full space-y-6 text-slate-900 dark:text-zinc-100 pb-12">
       {/* 1. Header with Eyebrow: DIRECTORY, Title: Rate Cards & + Add Rate Card Button */}
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-3">
@@ -229,20 +284,20 @@ export function RateCardsPage({ onOpenMobileMenu }: RateCardsPageProps) {
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Toggle navigation menu"
-              className="mt-1 grid size-11 shrink-0 place-items-center rounded-[14px] border border-slate-200/80 bg-white/80 text-black shadow-2xs backdrop-blur-md transition-all hover:bg-white lg:hidden"
+              className="mt-1 grid size-11 shrink-0 place-items-center rounded-[14px] border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-[#111318] text-black dark:text-zinc-100 shadow-2xs backdrop-blur-md transition-all hover:bg-white dark:hover:bg-[#161922] lg:hidden"
             >
               <Menu className="size-5" />
             </button>
           )}
 
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#6A80A9]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#6A80A9] dark:text-[#9CB0D4]">
               DIRECTORY • FINANCIALS
             </p>
-            <h1 className="text-[32px] font-semibold tracking-[-0.03em] text-[#000000] sm:text-[38px] lg:text-[40px] leading-tight">
+            <h1 className="text-[32px] font-semibold tracking-[-0.03em] text-[#000000] dark:text-zinc-100 sm:text-[38px] lg:text-[40px] leading-tight">
               Rate Cards
             </h1>
-            <p className="max-w-2xl text-[14px] text-slate-500 leading-relaxed">
+            <p className="max-w-2xl text-[14px] text-slate-500 dark:text-zinc-400 leading-relaxed">
               Manage agreed pickup points, forwarders and freight rates.
             </p>
           </div>
@@ -252,7 +307,7 @@ export function RateCardsPage({ onOpenMobileMenu }: RateCardsPageProps) {
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="group relative flex h-[50px] items-center gap-2.5 rounded-[14px] bg-[#000000] px-6 text-[14px] font-medium text-[#FFFFFF] shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:shadow-[0_16px_36px_rgba(0,0,0,0.26)] active:translate-y-0 active:scale-[0.99] cursor-pointer"
+            className="group relative flex h-[50px] items-center gap-2.5 rounded-[14px] bg-[#000000] dark:bg-white px-6 text-[14px] font-medium text-[#FFFFFF] dark:text-slate-950 shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:shadow-[0_16px_36px_rgba(0,0,0,0.26)] active:translate-y-0 active:scale-[0.99] cursor-pointer"
           >
             <Plus className="size-4 transition-transform duration-200 group-hover:rotate-90" />
             <span>+ Add Rate Card</span>
@@ -263,80 +318,96 @@ export function RateCardsPage({ onOpenMobileMenu }: RateCardsPageProps) {
       {/* 2. Summary Connected Metrics Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Rate Cards */}
-        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white p-5 sm:p-6 border border-slate-100/90 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
+        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white dark:bg-[#111318] p-5 sm:p-6 border border-slate-100/90 dark:border-white/10 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
           <div className="flex items-center gap-3">
-            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 bg-white flex items-center justify-center text-slate-700 shadow-2xs shrink-0">
-              <Receipt className="size-5 stroke-[1.8] text-[#6A80A9]" />
+            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-700 dark:text-zinc-200 shadow-2xs shrink-0">
+              <Receipt className="size-5 stroke-[1.8] text-[#6A80A9] dark:text-[#9CB0D4]" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[14px] font-medium text-slate-800">Total</span>
-              <span className="text-[14px] font-medium text-slate-800">Rate Cards</span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Total
+              </span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Rate Cards
+              </span>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between">
-            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 tracking-tight leading-none">
+            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 dark:text-zinc-100 tracking-tight leading-none">
               {metrics.total}
             </span>
-            <span className="text-xs font-semibold text-[#6A80A9] bg-[#E8F1F3] px-2 py-0.5 rounded-md">
+            <span className="text-xs font-semibold text-[#6A80A9] dark:text-[#9CB0D4] bg-[#E8F1F3] dark:bg-[#161922] dark:border dark:border-white/10 px-2 py-0.5 rounded-md">
               Active Rates
             </span>
           </div>
         </div>
 
         {/* Card 2: Pickup Points */}
-        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white p-5 sm:p-6 border border-slate-100/90 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
+        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white dark:bg-[#111318] p-5 sm:p-6 border border-slate-100/90 dark:border-white/10 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
           <div className="flex items-center gap-3">
-            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 bg-white flex items-center justify-center text-slate-700 shadow-2xs shrink-0">
-              <MapPin className="size-5 stroke-[1.8] text-[#6A80A9]" />
+            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-700 dark:text-zinc-200 shadow-2xs shrink-0">
+              <MapPin className="size-5 stroke-[1.8] text-[#6A80A9] dark:text-[#9CB0D4]" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[14px] font-medium text-slate-800">Pickup</span>
-              <span className="text-[14px] font-medium text-slate-800">Points</span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Pickup
+              </span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Points
+              </span>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between">
-            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 tracking-tight leading-none">
+            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 dark:text-zinc-100 tracking-tight leading-none">
               {metrics.uniquePickupPoints}
             </span>
-            <span className="text-xs font-medium text-slate-400">Locations</span>
+            <span className="text-xs font-medium text-slate-400 dark:text-zinc-500">Locations</span>
           </div>
         </div>
 
         {/* Card 3: Forwarders */}
-        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white p-5 sm:p-6 border border-slate-100/90 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
+        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white dark:bg-[#111318] p-5 sm:p-6 border border-slate-100/90 dark:border-white/10 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
           <div className="flex items-center gap-3">
-            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 bg-white flex items-center justify-center text-slate-700 shadow-2xs shrink-0">
-              <Building2 className="size-5 stroke-[1.8] text-slate-700" />
+            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-700 dark:text-zinc-200 shadow-2xs shrink-0">
+              <Building2 className="size-5 stroke-[1.8] text-slate-700 dark:text-zinc-300" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[14px] font-medium text-slate-800">Forwarder</span>
-              <span className="text-[14px] font-medium text-slate-800">Partners</span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Forwarder
+              </span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Partners
+              </span>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between">
-            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 tracking-tight leading-none">
+            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 dark:text-zinc-100 tracking-tight leading-none">
               {metrics.uniqueForwarders}
             </span>
-            <span className="text-xs font-medium text-slate-400">Linked</span>
+            <span className="text-xs font-medium text-slate-400 dark:text-zinc-500">Linked</span>
           </div>
         </div>
 
         {/* Card 4: Average Rate */}
-        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white p-5 sm:p-6 border border-slate-100/90 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
+        <div className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white dark:bg-[#111318] p-5 sm:p-6 border border-slate-100/90 dark:border-white/10 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.45)] transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[145px]">
           <div className="flex items-center gap-3">
-            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 bg-white flex items-center justify-center text-slate-700 shadow-2xs shrink-0">
-              <DollarSign className="size-5 stroke-[1.8] text-emerald-600" />
+            <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-700 dark:text-zinc-200 shadow-2xs shrink-0">
+              <DollarSign className="size-5 stroke-[1.8] text-emerald-600 dark:text-emerald-400" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[14px] font-medium text-slate-800">Average</span>
-              <span className="text-[14px] font-medium text-slate-800">Freight Rate</span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Average
+              </span>
+              <span className="text-[14px] font-medium text-slate-800 dark:text-zinc-200">
+                Freight Rate
+              </span>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between">
-            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 tracking-tight leading-none font-mono">
+            <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 dark:text-zinc-100 tracking-tight leading-none font-mono">
               ${metrics.avgRate.toLocaleString()}
             </span>
-            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 dark:border dark:border-emerald-500/30 px-2 py-0.5 rounded-md">
               USD / bkg
             </span>
           </div>
@@ -377,67 +448,88 @@ export function RateCardsPage({ onOpenMobileMenu }: RateCardsPageProps) {
       )}
 
       {/* MODALS & DRAWERS */}
-      {/* 1. Add/Edit Rate Card Modal */}
-      <RateCardModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSave={handleSaveRateCard}
-        editingCard={editingCard}
-        forwarders={forwardersOptions}
-        isSubmitting={isSubmitting}
-      />
+      <Suspense fallback={null}>
+        {isModalOpen && (
+          <RateCardModal
+            isOpen={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            onSave={handleSaveRateCard}
+            editingCard={editingCard}
+            forwarders={forwardersOptions}
+            isSubmitting={isSubmitting}
+          />
+        )}
 
-      {/* 2. Rate Card Detail Drawer */}
-      <RateCardDetailDrawer
-        card={detailCard}
-        isOpen={!!detailCard}
-        onClose={() => setDetailCard(null)}
-        onEdit={(c) => {
-          setDetailCard(null);
-          handleOpenEditModal(c);
-        }}
-        onDelete={(id, name) => setDeleteCandidate({ id, name })}
-      />
+        {Boolean(detailCard) && (
+          <RateCardDetailDrawer
+            card={detailCard}
+            isOpen={!!detailCard}
+            onClose={() => setDetailCard(null)}
+            onEdit={(c) => {
+              setDetailCard(null);
+              handleOpenEditModal(c);
+            }}
+            onDelete={(id, name) => setDeleteCandidate({ id, name })}
+          />
+        )}
+      </Suspense>
 
       {/* 3. Delete Confirmation Modal */}
       {deleteCandidate && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in">
-          <div className="glass-card-strong relative w-full max-w-md rounded-t-[28px] rounded-b-none sm:rounded-[28px] border-t sm:border border-white/90 bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-240 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setDeleteCandidate(null)}
+        >
+          <div
+            ref={deleteBackdropRef}
+            className="fixed inset-0 bg-black/50 dark:bg-black/75 animate-modal-backdrop"
+            aria-hidden="true"
+          />
+          <div
+            ref={setDeleteSheetRef}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 w-full max-w-md rounded-t-[28px] rounded-b-none sm:rounded-2xl border-t sm:border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] px-5 pt-2 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.14)] animate-sheet-mobile sm:animate-modal-card overscroll-y-contain outline-none"
+          >
             {/* Mobile Tactile Drag Handle */}
             <div
+              ref={setDeleteHandleRef}
               data-swipe-handle="true"
-              className="mx-auto -mt-2 mb-3 flex h-6 w-full max-w-[140px] cursor-grab touch-none items-center justify-center sm:hidden select-none"
+              className="group mx-auto mb-2 flex h-8 w-full cursor-grab touch-none items-center justify-center pt-1.5 pb-1 sm:hidden active:cursor-grabbing select-none"
               aria-label="Drag down to dismiss"
             >
-              <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+              <div className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-white/25 transition-[width,background-color] duration-150 group-hover:bg-slate-400 group-active:w-14" />
             </div>
 
-            <div className="flex items-center gap-3">
-              <div className="grid size-12 place-items-center rounded-2xl bg-rose-50 text-rose-600 shadow-2xs shrink-0">
-                <AlertTriangle className="size-6" />
+            <div data-sheet-header="true" className="flex items-center gap-3.5">
+              <div className="grid size-10 place-items-center rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0">
+                <AlertTriangle className="size-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Delete Rate Card?</h3>
-                <p className="text-xs text-slate-500">This action cannot be undone.</p>
+                <h3 className="text-[16px] font-semibold tracking-tight text-slate-950 dark:text-zinc-100">
+                  Delete Rate Card?
+                </h3>
+                <p className="text-[12.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  This action cannot be undone.
+                </p>
               </div>
             </div>
 
-            <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-700 font-semibold border border-slate-100">
+            <p className="mt-4 rounded-xl bg-white dark:bg-[#161922] p-3.5 text-[13px] text-slate-900 dark:text-zinc-100 font-medium border border-slate-200/80 dark:border-white/10">
               {deleteCandidate.name}
             </p>
 
-            <div className="mt-6 flex items-center justify-end gap-3">
+            <div className="mt-6 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setDeleteCandidate(null)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="h-9.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] px-4 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-rose-700 shadow-md transition-colors cursor-pointer"
+                className="h-9.5 rounded-lg bg-rose-600 px-4 text-[13px] font-semibold text-white hover:bg-rose-700 transition-colors cursor-pointer"
               >
                 Delete Rate Card
               </button>

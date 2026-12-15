@@ -15,7 +15,7 @@
  * 8. DOCUMENT_UPLOADED
  */
 
-import { supabase, isSupabaseConfigured } from "./supabase";
+import { supabase, isSupabaseConfigured, getServerSupabaseClient } from "./supabase";
 import { safeUuid } from "./supabase-services";
 import { showPillToast } from "./pill-toast";
 
@@ -87,7 +87,11 @@ function isDuplicateRecentEvent(signature: string, windowMs = 15000): boolean {
  */
 let cachedFallbackUserId: string | null = null;
 
-async function resolveValidUserId(explicitUserId?: string | null): Promise<string | null> {
+async function resolveValidUserId(
+  explicitUserId?: string | null,
+  bookingId?: string | null,
+  movementRef?: string | null,
+): Promise<string | null> {
   const validExplicit = safeUuid(explicitUserId);
   if (validExplicit) return validExplicit;
 
@@ -95,8 +99,42 @@ async function resolveValidUserId(explicitUserId?: string | null): Promise<strin
 
   if (!isSupabaseConfigured) return null;
 
+  const dbClient = typeof window === "undefined" ? getServerSupabaseClient() || supabase : supabase;
+
+  // Attempt to find user_id associated with this specific booking or movement
+  if (bookingId && safeUuid(bookingId)) {
+    try {
+      const { data: bRow } = await dbClient
+        .from("bookings")
+        .select("user_id")
+        .eq("id", safeUuid(bookingId))
+        .maybeSingle();
+      if (bRow?.user_id && safeUuid(bRow.user_id)) {
+        return bRow.user_id;
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  if (movementRef) {
+    try {
+      const { data: mRow } = await dbClient
+        .from("bookings")
+        .select("user_id")
+        .or(`movement_number.eq.${movementRef},booking_reference.eq.${movementRef}`)
+        .limit(1)
+        .maybeSingle();
+      if (mRow?.user_id && safeUuid(mRow.user_id)) {
+        return mRow.user_id;
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+
   try {
-    const { data: authData } = await supabase.auth.getUser();
+    const { data: authData } = await dbClient.auth.getUser();
     if (authData?.user?.id) {
       cachedFallbackUserId = authData.user.id;
       return cachedFallbackUserId;
@@ -106,7 +144,7 @@ async function resolveValidUserId(explicitUserId?: string | null): Promise<strin
   }
 
   try {
-    const { data: profile } = await supabase.from("profiles").select("id").limit(1).maybeSingle();
+    const { data: profile } = await dbClient.from("profiles").select("id").limit(1).maybeSingle();
     if (profile?.id) {
       cachedFallbackUserId = profile.id;
       return cachedFallbackUserId;
@@ -319,8 +357,15 @@ export async function createLogisticsNotification(
         break;
     }
 
+    // Append previous and new values if provided
+    if (params.previousValue && params.newValue) {
+      message = `${message} (Previous: "${params.previousValue}" → New: "${params.newValue}")`;
+    } else if (params.newValue && !message.includes(params.newValue)) {
+      message = `${message} (New: "${params.newValue}")`;
+    }
+
     const dbType = mapEventToDbType(params.eventType);
-    const targetUserId = await resolveValidUserId(params.userId);
+    const targetUserId = await resolveValidUserId(params.userId, params.bookingId, movementRef);
 
     // Resolve foreign key booking UUID if valid
     let cleanBookingId: string | null = null;
@@ -333,7 +378,9 @@ export async function createLogisticsNotification(
     // 1. Insert into Supabase 'notifications' table
     if (isSupabaseConfigured && targetUserId) {
       try {
-        const { data: inserted, error: insertErr } = await supabase
+        const dbClient =
+          typeof window === "undefined" ? getServerSupabaseClient() || supabase : supabase;
+        const { data: inserted, error: insertErr } = await dbClient
           .from("notifications")
           .insert({
             user_id: targetUserId,

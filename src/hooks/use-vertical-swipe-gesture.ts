@@ -12,7 +12,7 @@ export interface VerticalSwipeGestureOptions {
   threshold?: number;
   /**
    * Minimum velocity in px/ms downward to trigger dismissal on flick gestures.
-   * Default: 0.38
+   * Default: 0.35
    */
   velocityThreshold?: number;
   /**
@@ -43,9 +43,24 @@ export interface VerticalSwipeGestureOptions {
 export interface VerticalSwipeGestureResult<T extends HTMLElement = HTMLElement> {
   elementRef: React.MutableRefObject<T | null>;
   handleRef: React.MutableRefObject<HTMLElement | null>;
+  /**
+   * Callback ref to pass to the sheet/dialog container element.
+   * Triggers listener attachment reliably even inside dynamic Radix Portals.
+   */
+  setElementRef: (node: T | null) => void;
+  /**
+   * Callback ref to pass to the drag handle element.
+   */
+  setHandleRef: (node: HTMLElement | null) => void;
   isDragging: boolean;
   resetPosition: (animate?: boolean) => void;
   triggerDismiss: () => void;
+}
+
+interface TouchSample {
+  x: number;
+  y: number;
+  time: number;
 }
 
 /**
@@ -60,7 +75,7 @@ function isScrollableContainer(node: HTMLElement): boolean {
     const overflowY = style.overflowY;
     const isScrollableType =
       overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
-    return isScrollableType && node.scrollHeight > node.clientHeight + 1;
+    return isScrollableType && node.scrollHeight > node.clientHeight + 2;
   } catch {
     return false;
   }
@@ -71,7 +86,7 @@ function isScrollableContainer(node: HTMLElement): boolean {
  * Returns true if ANY ancestor has scrolled down (scrollTop > 1), meaning downward touch
  * is intended to scroll the content upward, NOT drag the sheet down.
  */
-function hasScrolledAncestor(target: HTMLElement, boundary: HTMLElement): boolean {
+function hasScrolledAncestor(target: HTMLElement | null, boundary: HTMLElement): boolean {
   let curr: HTMLElement | null = target;
   while (curr && curr !== boundary && curr !== document.body) {
     if (isScrollableContainer(curr) && curr.scrollTop > 1) {
@@ -86,26 +101,26 @@ function hasScrolledAncestor(target: HTMLElement, boundary: HTMLElement): boolea
 }
 
 /**
- * Checks whether an element is an interactive form element that should take priority
+ * Checks whether an element is an interactive control that should take priority
  * over bottom sheet dismissal dragging.
  */
-function isInteractiveFormElement(target: HTMLElement): boolean {
+function isInteractiveElement(target: HTMLElement): boolean {
   return Boolean(
     target.closest(
-      "input, textarea, select, [contenteditable='true'], [role='combobox'], [role='slider'], [role='spinbutton'], [role='listbox'], button, a, [data-prevent-swipe]",
+      "input, textarea, select, [contenteditable='true'], [role='combobox'], [role='slider'], [role='spinbutton'], [role='listbox'], [role='switch'], button, a, label[for], [data-prevent-swipe]",
     ),
   );
 }
 
 /**
  * Custom hook for detecting vertical swipe-down gestures on mobile bottom sheets.
- * Provides intuitive, fluid dismissal with natural resistance and spring physics,
- * while strictly avoiding conflicts with nested scrollable forms and inputs.
+ * Uses stateful callback refs for reliable portal attachment, rolling instantaneous
+ * release velocity tracking, overscroll protection, and zero-flicker dismissal.
  */
 export function useVerticalSwipeGesture<T extends HTMLElement = HTMLElement>({
   onDismiss,
   threshold = 75,
-  velocityThreshold = 0.38,
+  velocityThreshold = 0.35,
   enabled = true,
   onlyHandle = false,
   onDragProgress,
@@ -114,130 +129,212 @@ export function useVerticalSwipeGesture<T extends HTMLElement = HTMLElement>({
 }: VerticalSwipeGestureOptions): VerticalSwipeGestureResult<T> {
   const elementRef = useRef<T | null>(null);
   const handleRef = useRef<HTMLElement | null>(null);
+  const [elementNode, setElementNode] = useState<T | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const isDraggingRef = useRef(false);
 
-  const startPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const lastPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const currentDeltaRef = useRef(0);
+  // Keep latest callbacks in refs so listener effect never tears down mid-drag
+  const onDismissRef = useRef(onDismiss);
+  const onDragProgressRef = useRef(onDragProgress);
+  const onDragStartRef = useRef(onDragStart);
+  const onDragEndRef = useRef(onDragEnd);
+  onDismissRef.current = onDismiss;
+  onDragProgressRef.current = onDragProgress;
+  onDragStartRef.current = onDragStart;
+  onDragEndRef.current = onDragEnd;
+
+  const startPosRef = useRef<TouchSample | null>(null);
+  const startTargetRef = useRef<HTMLElement | null>(null);
+  const samplesRef = useRef<TouchSample[]>([]);
   const isDirectHandleTouchRef = useRef(false);
+  const isHeaderTouchRef = useRef(false);
   const isEligibleForDragRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
+  const cleanupTimerRef = useRef<number | null>(null);
+
+  const setElementRef = useCallback((node: T | null) => {
+    elementRef.current = node;
+    setElementNode(node);
+  }, []);
+
+  const setHandleRef = useCallback((node: HTMLElement | null) => {
+    handleRef.current = node;
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    if (cleanupTimerRef.current !== null) {
+      window.clearTimeout(cleanupTimerRef.current);
+      cleanupTimerRef.current = null;
+    }
+  }, []);
 
   const resetPosition = useCallback(
     (animate = true) => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
+      clearTimers();
       const el = elementRef.current;
       if (!el) return;
 
+      el.removeAttribute("data-swipe-dismissed");
       if (animate) {
         el.style.transition =
-          "transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease-out";
+          "transform 230ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out";
+        el.style.transform = "";
+        el.style.opacity = "";
+        cleanupTimerRef.current = window.setTimeout(() => {
+          if (elementRef.current === el) {
+            el.style.transition = "";
+          }
+        }, 235);
       } else {
-        el.style.transition = "none";
+        el.style.transition = "";
+        el.style.transform = "";
+        el.style.opacity = "";
       }
-      el.style.transform = "";
-      currentDeltaRef.current = 0;
-      onDragProgress?.(0);
+
+      onDragProgressRef.current?.(0);
 
       if (isDraggingRef.current) {
         isDraggingRef.current = false;
         setIsDragging(false);
       }
     },
-    [onDragProgress],
+    [clearTimers],
   );
 
-  const applyTransform = useCallback(
-    (delta: number) => {
-      const el = elementRef.current;
-      if (!el) return;
+  const applyTransform = useCallback((delta: number) => {
+    const el = elementRef.current;
+    if (!el) return;
 
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-      }
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+    }
 
-      rafIdRef.current = requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        const targetEl = elementRef.current;
-        if (!targetEl) return;
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      const targetEl = elementRef.current;
+      if (!targetEl) return;
 
-        targetEl.style.transition = "none";
-        const clampedY = Math.max(0, delta);
-        targetEl.style.transform = `translate3d(0, ${clampedY}px, 0)`;
+      const clampedY = Math.max(0, delta);
+      targetEl.style.transition = "none";
+      targetEl.style.transform = `translate3d(0, ${clampedY}px, 0)`;
 
-        currentDeltaRef.current = delta;
-        const normalized = Math.min(1, Math.max(0, delta / 240));
-        onDragProgress?.(normalized);
-      });
-    },
-    [onDragProgress],
-  );
+      const sheetHeight = targetEl.offsetHeight || 420;
+      const progressScale = Math.min(280, Math.max(160, sheetHeight * 0.55));
+      const normalized = Math.min(1, Math.max(0, clampedY / progressScale));
+      onDragProgressRef.current?.(normalized);
+    });
+  }, []);
 
   const triggerDismiss = useCallback(() => {
+    clearTimers();
     const el = elementRef.current;
     if (!el) {
-      onDismiss();
+      onDragProgressRef.current?.(1);
+      onDismissRef.current();
       return;
     }
 
-    el.style.transition = "transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out";
+    el.style.transition = "transform 190ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out";
     el.style.transform = "translate3d(0, 100%, 0)";
-    el.style.opacity = "0.5";
+    el.style.opacity = "0.2";
+    onDragProgressRef.current?.(1);
 
-    setTimeout(() => {
-      onDismiss();
-      if (elementRef.current) {
-        elementRef.current.style.transform = "";
-        elementRef.current.style.transition = "";
-        elementRef.current.style.opacity = "";
+    cleanupTimerRef.current = window.setTimeout(() => {
+      if (elementRef.current === el) {
+        // Lock visually off-screen so Radix Dialog / Sheet exit classes don't snap back and double-animate
+        el.setAttribute("data-swipe-dismissed", "true");
       }
-    }, 190);
-  }, [onDismiss]);
+      onDismissRef.current();
+    }, 185);
+  }, [clearTimers]);
 
   useEffect(() => {
-    const el = elementRef.current;
-    if (!el || !enabled) return;
+    const el = elementNode || elementRef.current;
+    if (!el) return;
 
-    const onStart = (clientX: number, clientY: number, target: HTMLElement) => {
-      const isHandle =
+    // Ensure a freshly mounted or re-opened sheet starts clean
+    el.removeAttribute("data-swipe-dismissed");
+    el.style.transform = "";
+    el.style.transition = "";
+    el.style.opacity = "";
+
+    // Also watch Radix data-state transitions to clear dismissed marker if the same node is reopened
+    const observer = new MutationObserver(() => {
+      if (el.getAttribute("data-state") === "open") {
+        el.removeAttribute("data-swipe-dismissed");
+        el.style.transform = "";
+        el.style.transition = "";
+        el.style.opacity = "";
+      }
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ["data-state"] });
+
+    if (!enabled) {
+      return () => {
+        observer.disconnect();
+      };
+    }
+
+    const isHandleTarget = (target: HTMLElement | null) => {
+      if (!target) return false;
+      return Boolean(
         handleRef.current?.contains(target) ||
-        Boolean(target.closest("[data-swipe-handle='true']")) ||
-        Boolean(target.closest("[data-swipe-handle]")) ||
-        Boolean(target.getAttribute("data-swipe-handle"));
+        target.closest("[data-swipe-handle]") ||
+        target.getAttribute("data-swipe-handle"),
+      );
+    };
 
-      isDirectHandleTouchRef.current = isHandle;
+    const isHeaderTarget = (target: HTMLElement | null) => {
+      if (!target) return false;
+      return Boolean(target.closest("[data-sheet-header]"));
+    };
 
-      // Check for interactive form elements (inputs, textareas, selects, buttons)
-      const isInteractive = isInteractiveFormElement(target);
+    const onStart = (clientX: number, clientY: number, target: HTMLElement | null) => {
+      if (!target) {
+        isEligibleForDragRef.current = false;
+        return;
+      }
 
-      // If user touches an input and didn't touch the drag handle, forbid sheet dragging
+      if (target.closest("[data-prevent-swipe]")) {
+        isEligibleForDragRef.current = false;
+        return;
+      }
+
+      const isHandle = isHandleTarget(target);
+      const isHeader = isHeaderTarget(target);
+      const isInteractive = isInteractiveElement(target);
+
+      // Interactive controls (buttons, inputs, selects, links) always win unless inside dedicated drag handle pill
       if (isInteractive && !isHandle) {
         isEligibleForDragRef.current = false;
         return;
       }
 
-      // If onlyHandle mode is enabled, only dedicated handle touches may initiate dragging
-      if (onlyHandle && !isHandle) {
+      // In onlyHandle mode, only handle or non-interactive sheet header initiates drag
+      if (onlyHandle && !isHandle && !isHeader) {
         isEligibleForDragRef.current = false;
         return;
       }
 
-      // Check if any scrollable container from target up to the modal root is scrolled down
-      const isScrolledDown = hasScrolledAncestor(target, el);
-      if (isScrolledDown && !isHandle) {
+      // If any scrollable container from target up to sheet root is scrolled down, let native scroll happen
+      const scrolledDown = hasScrolledAncestor(target, el);
+      if (scrolledDown && !isHandle) {
         isEligibleForDragRef.current = false;
         return;
       }
 
-      // Eligible: direct handle touch OR touch at top of scroll boundary
+      const now = performance.now();
+      isDirectHandleTouchRef.current = isHandle;
+      isHeaderTouchRef.current = isHeader;
       isEligibleForDragRef.current = true;
-      startPosRef.current = { x: clientX, y: clientY, time: Date.now() };
-      lastPosRef.current = { x: clientX, y: clientY, time: Date.now() };
+      startTargetRef.current = target;
+      startPosRef.current = { x: clientX, y: clientY, time: now };
+      samplesRef.current = [{ x: clientX, y: clientY, time: now }];
       isDraggingRef.current = false;
     };
 
@@ -249,28 +346,52 @@ export function useVerticalSwipeGesture<T extends HTMLElement = HTMLElement>({
     ) => {
       if (!startPosRef.current || !isEligibleForDragRef.current) return;
 
+      const now = performance.now();
       const deltaX = clientX - startPosRef.current.x;
       const deltaY = clientY - startPosRef.current.y;
 
-      lastPosRef.current = { x: clientX, y: clientY, time: Date.now() };
+      samplesRef.current.push({ x: clientX, y: clientY, time: now });
+      // Keep last 120ms of samples for accurate release flick velocity
+      while (
+        samplesRef.current.length > 2 &&
+        samplesRef.current[0] &&
+        now - samplesRef.current[0].time > 120
+      ) {
+        samplesRef.current.shift();
+      }
 
       if (!isDraggingRef.current) {
+        const absX = Math.abs(deltaX);
+        const absY = Math.abs(deltaY);
+
         if (isDirectHandleTouchRef.current) {
-          // Direct handle touch starts downward drag with 1px sensitivity
-          if (deltaY > 1) {
+          // Dedicated handle engages immediately on 2px downward drag
+          if (deltaY > 2 && absY >= absX * 0.85) {
             isDraggingRef.current = true;
             setIsDragging(true);
-            onDragStart?.();
+            onDragStartRef.current?.();
+          }
+        } else if (isHeaderTouchRef.current) {
+          // Sheet header engages on 4px downward drag
+          if (deltaY > 4 && absY > absX * 1.1) {
+            isDraggingRef.current = true;
+            setIsDragging(true);
+            onDragStartRef.current?.();
+          } else if (deltaY < -6 || (absX > 10 && absX > absY * 1.2)) {
+            isEligibleForDragRef.current = false;
+            return;
           }
         } else {
-          // Body touch requires clear vertical downward intent (deltaY > 8 and 1.3x dominant over deltaX)
-          if (deltaY > 8 && Math.abs(deltaY) > Math.abs(deltaX) * 1.3) {
-            // Final check: confirm no inner container was scrolled in the meantime
-            const targetEl = elementRef.current;
-            if (targetEl && targetEl.scrollTop <= 1) {
+          // Body touch: early lockout if scrolling content down (swiping up) or horizontal table swipe
+          if (deltaY < -4 || (absX > 7 && absX > absY * 1.15)) {
+            isEligibleForDragRef.current = false;
+            return;
+          }
+          if (deltaY > 5 && absY > absX * 1.15) {
+            if (!hasScrolledAncestor(startTargetRef.current, el)) {
               isDraggingRef.current = true;
               setIsDragging(true);
-              onDragStart?.();
+              onDragStartRef.current?.();
             } else {
               isEligibleForDragRef.current = false;
               return;
@@ -279,84 +400,108 @@ export function useVerticalSwipeGesture<T extends HTMLElement = HTMLElement>({
         }
       }
 
-      if (isDraggingRef.current && deltaY > 0) {
+      if (isDraggingRef.current) {
         if (cancelable) preventDefault();
-
-        // Apply natural fluid resistance formula
-        const resistance = deltaY > threshold ? 1 - Math.min(0.45, (deltaY - threshold) / 500) : 1;
-        applyTransform(deltaY * resistance);
+        const positiveY = Math.max(0, deltaY);
+        const effectiveThreshold = Math.min(
+          threshold,
+          Math.max(48, (el.offsetHeight || 400) * 0.25),
+        );
+        const dragged =
+          positiveY > effectiveThreshold
+            ? effectiveThreshold + (positiveY - effectiveThreshold) * 0.9
+            : positiveY;
+        applyTransform(dragged);
       }
     };
 
-    const onEnd = () => {
-      if (!startPosRef.current || !lastPosRef.current) {
-        isDraggingRef.current = false;
-        setIsDragging(false);
-        return;
-      }
+    const onEnd = (cancelled = false) => {
+      const samples = samplesRef.current;
+      const start = startPosRef.current;
+      const last = samples[samples.length - 1] ?? start;
 
-      const deltaY = lastPosRef.current.y - startPosRef.current.y;
-      const deltaX = lastPosRef.current.x - startPosRef.current.x;
-      const duration = Math.max(1, lastPosRef.current.time - startPosRef.current.time);
+      if (isDraggingRef.current && start && last && !cancelled) {
+        const deltaY = last.y - start.y;
+        const deltaX = last.x - start.x;
 
-      const velocityY = deltaY / duration;
+        // Calculate instantaneous release velocity using a recent window (~60-110ms before release)
+        let refSample = samples[0] ?? start;
+        for (let i = samples.length - 2; i >= 0; i--) {
+          const sample = samples[i];
+          if (!sample) continue;
+          if (last.time - sample.time >= 20) {
+            refSample = sample;
+            if (last.time - sample.time >= 65) break;
+          }
+        }
+        const dt = Math.max(8, last.time - refSample.time);
+        const releaseVelocityY = (last.y - refSample.y) / dt;
 
-      if (isDraggingRef.current) {
-        // Dismiss if dragged beyond threshold OR flicked down with sufficient velocity and minimum displacement
-        const isPastThreshold = deltaY >= threshold;
-        const isFastFlick = velocityY >= velocityThreshold && deltaY > 30;
-        const isDominantVertical = Math.abs(deltaY) > Math.abs(deltaX) * 1.1;
+        const effectiveThreshold = Math.min(
+          threshold,
+          Math.max(48, (el.offsetHeight || 400) * 0.25),
+        );
 
-        const shouldDismiss = (isPastThreshold || isFastFlick) && isDominantVertical;
+        const isPastThreshold = deltaY >= effectiveThreshold;
+        const isFastFlick = releaseVelocityY >= velocityThreshold && deltaY > 24;
+        const isStrongUpwardCancel = releaseVelocityY < -0.3 && deltaY < effectiveThreshold * 1.35;
+        const isDominantVertical = Math.abs(deltaY) > Math.abs(deltaX) * 1.05;
 
-        onDragEnd?.(shouldDismiss);
+        const shouldDismiss =
+          (isPastThreshold || isFastFlick) && !isStrongUpwardCancel && isDominantVertical;
+
+        onDragEndRef.current?.(shouldDismiss);
 
         if (shouldDismiss) {
           triggerDismiss();
         } else {
           resetPosition(true);
         }
+      } else if (isDraggingRef.current) {
+        onDragEndRef.current?.(false);
+        resetPosition(true);
       }
 
       isDraggingRef.current = false;
       setIsDragging(false);
       startPosRef.current = null;
-      lastPosRef.current = null;
+      startTargetRef.current = null;
+      samplesRef.current = [];
       isDirectHandleTouchRef.current = false;
+      isHeaderTouchRef.current = false;
       isEligibleForDragRef.current = false;
     };
 
-    // Touch listeners
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      onStart(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement);
+      const touch = e.touches[0];
+      if (e.touches.length !== 1 || !touch) return;
+      onStart(touch.clientX, touch.clientY, e.target as HTMLElement | null);
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      onMove(e.touches[0].clientX, e.touches[0].clientY, e.cancelable, () => e.preventDefault());
+      const touch = e.touches[0];
+      if (e.touches.length !== 1 || !touch) return;
+      onMove(touch.clientX, touch.clientY, e.cancelable, () => e.preventDefault());
     };
 
-    const handleTouchEnd = () => {
-      onEnd();
-    };
+    const handleTouchEnd = () => onEnd(false);
+    const handleTouchCancel = () => onEnd(true);
 
-    // Pointer events (for desktop emulator drag handle interaction)
+    // Mouse/pen pointer dragging on drag handle and sheet header (supports desktop DevTools testing)
     const handlePointerDown = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return; // Touch handled by touch events
-      const target = e.target as HTMLElement;
-      const isHandle =
-        handleRef.current?.contains(target) ||
-        Boolean(target.closest("[data-swipe-handle='true']")) ||
-        Boolean(target.closest("[data-swipe-handle]"));
+      if (e.pointerType === "touch" || e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
 
-      if (isHandle) {
+      if (isHandleTarget(target) || (isHeaderTarget(target) && !isInteractiveElement(target))) {
         onStart(e.clientX, e.clientY, target);
+        if (!isEligibleForDragRef.current) return;
+
         const onPointerMove = (pe: PointerEvent) => {
           onMove(pe.clientX, pe.clientY, pe.cancelable, () => pe.preventDefault());
         };
-        const onPointerUp = () => {
-          onEnd();
+        const onPointerUp = (pe: PointerEvent) => {
+          onEnd(pe.type === "pointercancel");
           window.removeEventListener("pointermove", onPointerMove);
           window.removeEventListener("pointerup", onPointerUp);
           window.removeEventListener("pointercancel", onPointerUp);
@@ -370,21 +515,20 @@ export function useVerticalSwipeGesture<T extends HTMLElement = HTMLElement>({
     el.addEventListener("touchstart", handleTouchStart, { passive: true });
     el.addEventListener("touchmove", handleTouchMove, { passive: false });
     el.addEventListener("touchend", handleTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", handleTouchCancel, { passive: true });
     el.addEventListener("pointerdown", handlePointerDown);
 
     return () => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
+      observer.disconnect();
+      clearTimers();
       el.removeEventListener("touchstart", handleTouchStart);
       el.removeEventListener("touchmove", handleTouchMove);
       el.removeEventListener("touchend", handleTouchEnd);
-      el.removeEventListener("touchcancel", handleTouchEnd);
+      el.removeEventListener("touchcancel", handleTouchCancel);
       el.removeEventListener("pointerdown", handlePointerDown);
     };
   }, [
+    elementNode,
     enabled,
     threshold,
     velocityThreshold,
@@ -392,13 +536,14 @@ export function useVerticalSwipeGesture<T extends HTMLElement = HTMLElement>({
     applyTransform,
     resetPosition,
     triggerDismiss,
-    onDragStart,
-    onDragEnd,
+    clearTimers,
   ]);
 
   return {
     elementRef,
     handleRef,
+    setElementRef,
+    setHandleRef,
     isDragging,
     resetPosition,
     triggerDismiss,

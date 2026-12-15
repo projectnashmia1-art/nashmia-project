@@ -1,14 +1,5 @@
 import { memo, useState, useEffect, useRef } from "react";
-import {
-  Search,
-  SlidersHorizontal,
-  LayoutGrid,
-  Table as TableIcon,
-  Kanban,
-  X,
-  Filter,
-  ArrowUpDown,
-} from "lucide-react";
+import { Search, LayoutGrid, Table as TableIcon, Kanban, X, ArrowUpDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { LifecycleDropdownSelect } from "@/components/nashmia/common/LifecycleDropdownSelect";
@@ -22,7 +13,7 @@ interface RequestsToolbarProps {
 }
 
 const STATUS_TABS: { label: string; value: RequestStatus | "All" }[] = [
-  { label: "All Requests", value: "All" },
+  { label: "All", value: "All" },
   { label: "Pending Review", value: "Pending Review" },
   { label: "Rate Verification", value: "Rate Verification" },
   { label: "Line Allocation", value: "Line Allocation" },
@@ -36,11 +27,9 @@ export const RequestsToolbar = memo(function RequestsToolbar({
   statusCounts,
   totalFiltered,
 }: RequestsToolbarProps) {
-  // Local state for immediate smooth typing feedback
   const [localSearch, setLocalSearch] = useState(filters.search);
   const isFirstRender = useRef(true);
 
-  // Sync with external resets
   useEffect(() => {
     if (filters.search !== localSearch && !isFirstRender.current) {
       setLocalSearch(filters.search);
@@ -48,7 +37,6 @@ export const RequestsToolbar = memo(function RequestsToolbar({
     isFirstRender.current = false;
   }, [filters.search]);
 
-  // Debounce search update to parent by 200ms
   useEffect(() => {
     const timer = setTimeout(() => {
       if (localSearch !== filters.search) {
@@ -79,18 +67,18 @@ export const RequestsToolbar = memo(function RequestsToolbar({
   };
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* Top row: Search, Filter dropdowns, View switch */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {/* Search input */}
+    <div className="flex flex-col gap-3">
+      {/* Top Row: Search + Compact Filters + View Switcher */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        {/* Search Input */}
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none" />
           <Input
             type="text"
-            placeholder="Search ref #, buyer, supplier, port, cargo, HS code..."
+            placeholder="Search ref #, buyer, supplier, port, cargo..."
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
-            className="h-10 pl-9.5 pr-8 text-[13.5px] border-slate-200 bg-white placeholder:text-slate-400 focus-visible:ring-[#0FA3B1]"
+            className="h-9.5 pl-9 pr-8 text-[13px] rounded-xl border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus-visible:ring-slate-900 dark:focus-visible:ring-white/20"
           />
           {localSearch && (
             <button
@@ -99,7 +87,7 @@ export const RequestsToolbar = memo(function RequestsToolbar({
                 setLocalSearch("");
                 onFilterChange({ search: "" });
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
               aria-label="Clear search"
             >
               <X className="size-3.5" />
@@ -107,42 +95,39 @@ export const RequestsToolbar = memo(function RequestsToolbar({
           )}
         </div>
 
-        {/* Filters & View switcher */}
+        {/* Filters & View Switcher */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Priority filter */}
           <LifecycleDropdownSelect
             value={filters.priority}
             onChange={(val) => onFilterChange({ priority: val as RequestPriority | "All" })}
             options={[
               { value: "All", label: "All Priorities" },
-              { value: "Urgent", label: "🔴 Urgent Priority" },
-              { value: "High", label: "🟠 High Priority" },
-              { value: "Normal", label: "🟢 Normal Priority" },
-              { value: "Flexible", label: "⚪ Flexible" },
+              { value: "Urgent", label: "Urgent" },
+              { value: "High", label: "High" },
+              { value: "Normal", label: "Normal" },
+              { value: "Flexible", label: "Flexible" },
             ]}
             placeholder="All Priorities"
             activeColor="teal"
-            triggerClassName="h-10 min-w-[140px]"
+            triggerClassName="h-9.5 min-w-[130px]"
           />
 
-          {/* Carrier Filter */}
           <LifecycleDropdownSelect
             value={filters.carrier}
             onChange={(val) => onFilterChange({ carrier: val })}
             options={[
-              { value: "", label: "All Shipping Lines" },
+              { value: "", label: "All Lines" },
               { value: "MSC", label: "MSC Mediterranean" },
               { value: "Maersk", label: "Maersk Line" },
               { value: "CMA CGM", label: "CMA CGM" },
               { value: "Hapag-Lloyd", label: "Hapag-Lloyd" },
               { value: "ONE", label: "ONE Express" },
             ]}
-            placeholder="All Shipping Lines"
+            placeholder="All Lines"
             activeColor="teal"
-            triggerClassName="h-10 min-w-[155px]"
+            triggerClassName="h-9.5 min-w-[135px]"
           />
 
-          {/* Sort By */}
           <LifecycleDropdownSelect
             value={filters.sortBy}
             onChange={(val) => onFilterChange({ sortBy: val as RequestsFilterState["sortBy"] })}
@@ -150,23 +135,22 @@ export const RequestsToolbar = memo(function RequestsToolbar({
               { value: "date-desc", label: "Newest First" },
               { value: "date-asc", label: "Oldest First" },
               { value: "priority-desc", label: "Highest Priority" },
-              { value: "rate-desc", label: "Highest Freight Rate" },
-              { value: "buyer-asc", label: "Buyer Name (A-Z)" },
+              { value: "rate-desc", label: "Highest Rate" },
+              { value: "buyer-asc", label: "Buyer (A–Z)" },
             ]}
-            placeholder="Sort By"
+            placeholder="Sort"
             icon={<ArrowUpDown className="size-3.5" />}
             activeColor="teal"
-            triggerClassName="h-10 min-w-[140px]"
+            triggerClassName="h-9.5 min-w-[135px]"
           />
 
-          {/* Reset Filters */}
           {hasActiveFilters && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={handleResetFilters}
-              className="h-10 px-2.5 text-[12.5px] text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              className="h-9.5 px-2.5 text-[12.5px] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white cursor-pointer"
             >
               <X className="mr-1 size-3.5" />
               Reset
@@ -174,14 +158,14 @@ export const RequestsToolbar = memo(function RequestsToolbar({
           )}
 
           {/* View Switcher Toggle */}
-          <div className="flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+          <div className="flex items-center rounded-xl border border-slate-200/90 dark:border-white/10 bg-slate-100/70 dark:bg-[#161922] p-0.5">
             <button
               type="button"
               onClick={() => onFilterChange({ viewMode: "grid" })}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold transition-all ${
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filters.viewMode === "grid"
-                  ? "bg-white text-[#0FA3B1] shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white dark:bg-white text-slate-950 dark:text-slate-950 shadow-2xs"
+                  : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100"
               }`}
               title="Card Grid View"
             >
@@ -191,12 +175,12 @@ export const RequestsToolbar = memo(function RequestsToolbar({
             <button
               type="button"
               onClick={() => onFilterChange({ viewMode: "table" })}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold transition-all ${
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filters.viewMode === "table"
-                  ? "bg-white text-[#0FA3B1] shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white dark:bg-white text-slate-950 dark:text-slate-950 shadow-2xs"
+                  : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100"
               }`}
-              title="Dense Table View"
+              title="Table View"
             >
               <TableIcon className="size-3.5" />
               <span className="hidden sm:inline">Table</span>
@@ -204,22 +188,22 @@ export const RequestsToolbar = memo(function RequestsToolbar({
             <button
               type="button"
               onClick={() => onFilterChange({ viewMode: "kanban" })}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold transition-all ${
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filters.viewMode === "kanban"
-                  ? "bg-white text-[#0FA3B1] shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white dark:bg-white text-slate-950 dark:text-slate-950 shadow-2xs"
+                  : "text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100"
               }`}
-              title="Stage Kanban View"
+              title="Stage Board View"
             >
               <Kanban className="size-3.5" />
-              <span className="hidden sm:inline">Stages</span>
+              <span className="hidden sm:inline">Board</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Status Filter Tabs / Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+      {/* Minimal Hairline Status Tabs */}
+      <div className="flex items-center gap-5 border-b border-slate-200/70 dark:border-white/[0.08] overflow-x-auto scrollbar-none">
         {STATUS_TABS.map((tab) => {
           const count =
             tab.value === "All" ? statusCounts["All"] || 0 : statusCounts[tab.value] || 0;
@@ -230,26 +214,31 @@ export const RequestsToolbar = memo(function RequestsToolbar({
               key={tab.value}
               type="button"
               onClick={() => onFilterChange({ status: tab.value })}
-              className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
+              className={`relative flex shrink-0 items-center gap-1.5 pb-2.5 text-[13px] transition-colors whitespace-nowrap cursor-pointer ${
                 isActive
-                  ? "bg-[#0FA3B1] text-white shadow-xs"
-                  : "bg-slate-100/90 text-slate-700 hover:bg-slate-200/80"
+                  ? "font-semibold text-slate-950 dark:text-white"
+                  : "font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200"
               }`}
             >
               <span>{tab.label}</span>
               <span
-                className={`rounded-full px-1.5 py-0.2 text-[11px] font-bold ${
-                  isActive ? "bg-white/25 text-white" : "bg-white text-slate-700 shadow-xs"
+                className={`text-[11.5px] tabular-nums ${
+                  isActive
+                    ? "text-slate-700 dark:text-zinc-200"
+                    : "text-slate-400 dark:text-zinc-500"
                 }`}
               >
                 {count}
               </span>
+              {isActive && (
+                <span className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-slate-950 dark:bg-white" />
+              )}
             </button>
           );
         })}
 
-        <div className="ml-auto hidden items-center text-[12.5px] text-slate-500 md:flex">
-          Showing <span className="mx-1 font-bold text-slate-800">{totalFiltered}</span> requests
+        <div className="ml-auto hidden pb-2.5 items-center text-[12px] text-slate-400 dark:text-zinc-500 tabular-nums md:flex shrink-0">
+          {totalFiltered} {totalFiltered === 1 ? "request" : "requests"}
         </div>
       </div>
     </div>

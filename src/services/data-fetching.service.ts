@@ -47,11 +47,10 @@ export function useRealBookings(userId?: string | null, options?: { enabled?: bo
     queryFn: async () => {
       return fetchBookingsFromSupabase(userId);
     },
-    staleTime: 0, // Always fresh
+    staleTime: 1000 * 60, // 1 minute freshness; real-time invalidation via GlobalRealtimeHub handles updates
     gcTime: 1000 * 60 * 10,
     enabled: options?.enabled ?? true,
-    refetchInterval: 3000, // 3s real-time continuous background sync
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: "always",
   });
 }
@@ -71,8 +70,9 @@ export function useRealBookingDetail(
       return fetchBookingByIdFromSupabase(id);
     },
     enabled: Boolean(id) && (options?.enabled ?? true),
-    staleTime: 0,
-    refetchInterval: 3000,
+    staleTime: 1000 * 60,
+    gcTime: 1000 * 60 * 10,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -85,11 +85,10 @@ export function useRealBookingRequests(userId?: string | null, options?: { enabl
     queryFn: async () => {
       return fetchBookingRequestsFromSupabase(userId);
     },
-    staleTime: 0,
+    staleTime: 1000 * 60,
     gcTime: 1000 * 60 * 10,
     enabled: options?.enabled ?? true,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -102,11 +101,10 @@ export function useRealBuyers(userId?: string | null, options?: { enabled?: bool
     queryFn: async () => {
       return fetchBuyersFromSupabase(userId);
     },
-    staleTime: 1000 * 5,
+    staleTime: 1000 * 60 * 10, // 10 minutes cache for stable master directory
     gcTime: 1000 * 60 * 30,
     enabled: options?.enabled ?? true,
-    refetchInterval: 5000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -119,11 +117,10 @@ export function useRealSuppliers(userId?: string | null, options?: { enabled?: b
     queryFn: async () => {
       return fetchSuppliersFromSupabase(userId);
     },
-    staleTime: 1000 * 5,
+    staleTime: 1000 * 60 * 10,
     gcTime: 1000 * 60 * 30,
     enabled: options?.enabled ?? true,
-    refetchInterval: 5000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -136,11 +133,10 @@ export function useRealForwarders(userId?: string | null, options?: { enabled?: 
     queryFn: async () => {
       return fetchForwardersFromSupabase(userId);
     },
-    staleTime: 1000 * 5,
+    staleTime: 1000 * 60 * 10,
     gcTime: 1000 * 60 * 30,
     enabled: options?.enabled ?? true,
-    refetchInterval: 5000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -153,10 +149,10 @@ export function useRealShippingLines(userId?: string | null, options?: { enabled
     queryFn: async () => {
       return fetchShippingLinesFromSupabase(userId);
     },
-    staleTime: 1000 * 5,
+    staleTime: 1000 * 60 * 10,
     gcTime: 1000 * 60 * 60,
     enabled: options?.enabled ?? true,
-    refetchInterval: 8000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -169,10 +165,10 @@ export function useRealRateCards(userId?: string | null, options?: { enabled?: b
     queryFn: async () => {
       return fetchRateCardsFromSupabase(userId);
     },
-    staleTime: 1000 * 5,
+    staleTime: 1000 * 60 * 10,
     gcTime: 1000 * 60 * 60,
     enabled: options?.enabled ?? true,
-    refetchInterval: 8000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -185,11 +181,10 @@ export function useRealEmails(userId?: string | null, options?: { enabled?: bool
     queryFn: async () => {
       return fetchEmailsFromSupabase();
     },
-    staleTime: 0,
+    staleTime: 1000 * 30,
     gcTime: 1000 * 60 * 10,
     enabled: options?.enabled ?? true,
-    refetchInterval: 4000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -201,7 +196,7 @@ export function useRealDocuments(userId?: string | null, options?: { enabled?: b
     queryKey: queryKeys.documents(userId),
     queryFn: async () => {
       try {
-        const res = await fetch("/api/documents");
+        const res = await fetch("/api/documents", { signal: AbortSignal.timeout(8000) });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data?.files)) {
@@ -213,8 +208,10 @@ export function useRealDocuments(userId?: string | null, options?: { enabled?: b
       }
       return getSavedDocuments();
     },
-    staleTime: 1000 * 10,
+    staleTime: 1000 * 60,
+    gcTime: 1000 * 60 * 10,
     enabled: options?.enabled ?? true,
+    refetchOnWindowFocus: false,
   });
 }
 

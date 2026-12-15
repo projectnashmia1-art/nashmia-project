@@ -4,7 +4,7 @@
  * ensuring the application exclusively fetches and renders 100% live database data from Supabase.
  */
 
-const CACHE_VERSION = "v3_real_db_only";
+const CACHE_VERSION = "v4_clean_cutoffs_db_only";
 const VERSION_KEY = "nashmia_db_cache_version";
 
 const LEGACY_STORAGE_KEYS = [
@@ -18,6 +18,9 @@ const LEGACY_STORAGE_KEYS = [
   "nashmia_awarded_movements_v1",
   "nashmia_movement_cutoffs_v1",
   "nashmia_movement_cutoffs_registry",
+  "nashmia_movement_cutoffs_registry_v1",
+  "nashmia_cutoff_reminders_created_registry_v2",
+  "nashmia_saved_documents_v2",
   "nashmia_confirmed_identifiers_v1",
   "nashmia_booking_requests_v1",
   "nashmia_drive_documents_v1",

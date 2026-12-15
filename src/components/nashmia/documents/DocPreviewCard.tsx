@@ -26,22 +26,19 @@ export function DocPreviewCard({ file, onClick, isSelected = false }: DocPreview
       className={cn(
         "group relative flex flex-col justify-between cursor-pointer select-none transition-all duration-200",
         "h-[150px] w-full min-w-[200px] max-w-[270px] shrink-0 rounded-2xl p-4 sm:p-5 outline-none",
-        "bg-[#F8FAFC] border border-slate-200/80 shadow-[0_4px_20px_rgba(0,0,0,0.02)] hover:shadow-md hover:border-blue-300",
-        isSelected && "ring-2 ring-[#1D63ED] border-transparent bg-blue-50/30",
+        "bg-white dark:bg-[#111318] border border-slate-200/90 dark:border-white/10 shadow-2xs hover:border-slate-300 dark:hover:border-white/20",
+        isSelected && "ring-1 ring-slate-950 dark:ring-white border-slate-950 dark:border-white",
       )}
     >
-      {/* Subtle vertical accent indicator on top-left edge */}
-      <div className="absolute left-0 top-4 bottom-4 w-1 bg-[#1D63ED] rounded-r-full" />
-
       {/* Top: Document Icon / Image Thumbnail & Owner Avatar */}
       <div className="flex items-center justify-between">
-        <FileThumbnailIcon file={file} size="sm" />
+        <FileThumbnailIcon file={file} size="sm" variant="minimal" />
 
         {primaryOwner && (
           <div
             title={primaryOwner.name}
             className={cn(
-              "size-6 sm:size-7 rounded-full overflow-hidden flex items-center justify-center font-bold text-[10px] shadow-sm ring-2 ring-white",
+              "size-6 sm:size-7 rounded-full overflow-hidden flex items-center justify-center font-bold text-[10px] shadow-2xs ring-2 ring-white dark:ring-[#111318]",
               primaryOwner.avatarBg,
             )}
           >
@@ -61,17 +58,17 @@ export function DocPreviewCard({ file, onClick, isSelected = false }: DocPreview
 
       {/* Middle: Document Title */}
       <div className="my-1">
-        <h4 className="text-xs sm:text-sm font-bold text-[#173B8A] leading-snug line-clamp-2 group-hover:text-[#1D63ED] transition-colors">
+        <h4 className="text-xs sm:text-sm font-bold text-slate-950 dark:text-zinc-100 leading-snug line-clamp-2 group-hover:text-slate-700 dark:group-hover:text-white transition-colors">
           {file.name}
         </h4>
       </div>
 
       {/* Bottom: Last Modified */}
       <div>
-        <div className="text-[9px] font-bold tracking-wider text-slate-400 uppercase mb-0.5">
-          LAST MODIFIED
+        <div className="text-[10px] font-medium text-slate-400 dark:text-zinc-500 mb-0.5">
+          Last modified
         </div>
-        <div className="text-[10px] sm:text-[11px] font-medium text-slate-400 truncate">
+        <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 truncate tabular-nums">
           {file.lastModified}
         </div>
       </div>

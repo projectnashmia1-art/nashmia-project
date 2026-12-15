@@ -1,16 +1,10 @@
-import { useState, lazy, Suspense } from "react";
+import { useState } from "react";
 import { Bell } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useNotifications } from "@/lib/notifications-context";
-import { NotificationsListSkeleton } from "@/components/nashmia/skeletons/NotificationSkeletons";
 import { cn } from "@/lib/utils";
-
-const AINotificationCenter = lazy(() =>
-  import("./AINotificationCenter").then((m) => ({
-    default: m.AINotificationCenter,
-  })),
-);
+import { AINotificationCenter } from "./AINotificationCenter";
 
 interface NotificationCenterTriggerProps {
   className?: string;
@@ -41,7 +35,7 @@ export function NotificationCenterTrigger({
             >
               <Bell className={iconClassName} />
               {isMounted && unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-[#0FA3B1] px-1 text-[10px] font-bold text-white shadow-[0_2px_6px_rgba(15,163,177,0.4)] ring-2 ring-white animate-in zoom-in-50">
+                <span className="absolute -top-1 -right-1 flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-slate-950 dark:bg-white px-1 text-[10px] font-bold text-white dark:text-slate-950 shadow-[0_2px_6px_rgba(15,23,42,0.4)] ring-2 ring-white dark:ring-[#090B0E] animate-in zoom-in-50">
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </span>
               )}
@@ -52,17 +46,7 @@ export function NotificationCenterTrigger({
             sideOffset={8}
             className="w-auto max-w-[calc(100vw-24px)] p-0 border-0 bg-transparent shadow-none"
           >
-            {isDesktopOpen && (
-              <Suspense
-                fallback={
-                  <div className="w-[380px] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
-                    <NotificationsListSkeleton />
-                  </div>
-                }
-              >
-                <AINotificationCenter onClose={() => setIsDesktopOpen(false)} />
-              </Suspense>
-            )}
+            {isDesktopOpen && <AINotificationCenter onClose={() => setIsDesktopOpen(false)} />}
           </PopoverContent>
         </Popover>
       </div>
@@ -78,7 +62,7 @@ export function NotificationCenterTrigger({
         >
           <Bell className={iconClassName} />
           {isMounted && unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-[#0FA3B1] px-1 text-[10px] font-bold text-white shadow-[0_2px_6px_rgba(15,163,177,0.4)] ring-2 ring-white animate-in zoom-in-50">
+            <span className="absolute -top-1 -right-1 flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-slate-950 dark:bg-white px-1 text-[10px] font-bold text-white dark:text-slate-950 shadow-[0_2px_6px_rgba(15,23,42,0.4)] ring-2 ring-white dark:ring-[#090B0E] animate-in zoom-in-50">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
@@ -87,22 +71,13 @@ export function NotificationCenterTrigger({
         <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>
           <SheetContent
             side="bottom"
-            onDismiss={() => setIsMobileOpen(false)}
-            className="p-3.5 pb-6 sm:hidden rounded-t-[28px] border-t border-slate-200/80 bg-white max-h-[88vh] overflow-y-auto overflow-x-hidden w-full max-w-full"
+            className="px-3.5 pt-1.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:hidden rounded-t-[28px] border-t border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] max-h-[88dvh] overflow-y-auto overflow-x-hidden w-full max-w-full"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Notification Center</SheetTitle>
             </SheetHeader>
             {isMobileOpen && (
-              <Suspense
-                fallback={
-                  <div className="p-2">
-                    <NotificationsListSkeleton />
-                  </div>
-                }
-              >
-                <AINotificationCenter isBottomSheet onClose={() => setIsMobileOpen(false)} />
-              </Suspense>
+              <AINotificationCenter isBottomSheet onClose={() => setIsMobileOpen(false)} />
             )}
           </SheetContent>
         </Sheet>

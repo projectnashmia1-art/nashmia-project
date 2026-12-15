@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, lazy, Suspense } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SupplierAccountFull, SupplierMovementRecord } from "@/lib/suppliers-data";
-import { AddSupplierModal } from "./AddSupplierModal";
 import { SupplierCardGrid } from "./SupplierCardGrid";
-import { SupplierDetailDrawer } from "./SupplierDetailDrawer";
 import { SuppliersEmptyState } from "./SuppliersEmptyState";
 import { SuppliersHeader } from "./SuppliersHeader";
 import { SuppliersSummaryStrip } from "./SuppliersSummaryStrip";
@@ -16,6 +14,7 @@ import {
   fetchBookingsFromSupabase,
   insertSupplierToSupabase,
   updateSupplierInSupabase,
+  getLocalBookings,
 } from "@/lib/supabase-services";
 import { useCachedSuppliers, invalidateCachedSuppliers, entityCacheKeys } from "@/lib/cache";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
@@ -24,25 +23,44 @@ import {
   DirectoryCardGridSkeleton,
   DirectoryTableSkeleton,
 } from "@/components/nashmia/skeletons/DirectorySkeletons";
+import { DataLoadingErrorState } from "@/components/nashmia/common/DataLoadingErrorState";
+
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadAddSupplierModal = () =>
+  import("./AddSupplierModal").then((m) => ({ default: m.AddSupplierModal }));
+const loadSupplierDetailDrawer = () =>
+  import("./SupplierDetailDrawer").then((m) => ({ default: m.SupplierDetailDrawer }));
+
+const AddSupplierModal = lazy(loadAddSupplierModal);
+const SupplierDetailDrawer = lazy(loadSupplierDetailDrawer);
 
 interface SuppliersDirectoryPageProps {
   onOpenMobileMenu?: () => void;
 }
 
 export function SuppliersDirectoryPage({ onOpenMobileMenu }: SuppliersDirectoryPageProps) {
-  const { userId, isConfigured } = useAuth();
+  const { userId, organizationId, isConfigured } = useAuth();
   const queryClient = useQueryClient();
 
   // Cached suppliers query with query deduplication, navigation cache reuse & background revalidation
   const {
     data: cachedSuppliers = [],
     isLoading: isQueryLoading,
+    isError,
+    error,
+    isFetching,
     refetch: refetchSuppliers,
   } = useCachedSuppliers(userId, { enabled: isConfigured });
 
   const { data: allBookings = [] } = useQuery({
-    queryKey: ["dashboard-bookings", userId],
-    queryFn: () => fetchBookingsFromSupabase(userId),
+    queryKey: ["dashboard-bookings", organizationId || "global"],
+    queryFn: () => fetchBookingsFromSupabase(userId, { organizationId }),
+    initialData: () => {
+      const local = getLocalBookings();
+      return local.length > 0 ? local : undefined;
+    },
+    staleTime: 1000 * 60 * 5,
     enabled: true,
   });
 
@@ -58,6 +76,15 @@ export function SuppliersDirectoryPage({ onOpenMobileMenu }: SuppliersDirectoryP
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<SupplierAccountFull | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierAccountFull | null>(null);
+
+  useEffect(() => {
+    const c1 = scheduleIdlePreload("SupplierDetailDrawer", loadSupplierDetailDrawer, 250);
+    const c2 = scheduleIdlePreload("AddSupplierModal", loadAddSupplierModal, 400);
+    return () => {
+      c1();
+      c2();
+    };
+  }, []);
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
 
   // Synchronize local state with cache whenever cached data arrives or updates in background
@@ -278,7 +305,7 @@ export function SuppliersDirectoryPage({ onOpenMobileMenu }: SuppliersDirectoryP
   const activeMovementsCount = suppliers.reduce((acc, s) => acc + (s.activeContainers || 0), 0);
 
   return (
-    <div className="relative z-10 w-full min-w-0 max-w-full space-y-6 text-slate-900 pb-12">
+    <div className="relative z-10 w-full min-w-0 max-w-full space-y-6 text-slate-900 dark:text-zinc-100 pb-12">
       {/* 1. Header with Eyebrow, Title & + Register Supplier Button */}
       <SuppliersHeader onOpenMobileMenu={onOpenMobileMenu} onAddSupplier={handleOpenAddModal} />
 
@@ -312,7 +339,15 @@ export function SuppliersDirectoryPage({ onOpenMobileMenu }: SuppliersDirectoryP
       />
 
       {/* 4. Primary Experience: Supplier Card Grid or Table List */}
-      {isLoading ? (
+      {isError && suppliers.length === 0 ? (
+        <DataLoadingErrorState
+          title="Unable to load suppliers"
+          message="Could not load the suppliers directory from the database. Please verify your connection or click retry."
+          error={error}
+          onRetry={() => refetchSuppliers()}
+          isRetrying={isFetching}
+        />
+      ) : isLoading ? (
         viewMode === "grid" ? (
           <DirectoryCardGridSkeleton count={8} />
         ) : (
@@ -346,26 +381,30 @@ export function SuppliersDirectoryPage({ onOpenMobileMenu }: SuppliersDirectoryP
         />
       )}
 
-      {/* Add / Edit Supplier Modal */}
-      <AddSupplierModal
-        open={isAddModalOpen}
-        onOpenChange={setIsAddModalOpen}
-        onSaveSupplier={handleSaveSupplier}
-        editSupplier={editingSupplier}
-      />
+      <Suspense fallback={null}>
+        {isAddModalOpen && (
+          <AddSupplierModal
+            open={isAddModalOpen}
+            onOpenChange={setIsAddModalOpen}
+            onSaveSupplier={handleSaveSupplier}
+            editSupplier={editingSupplier}
+          />
+        )}
 
-      {/* Slide-Over Supplier Detail Drawer */}
-      <SupplierDetailDrawer
-        open={isDetailDrawerOpen}
-        onOpenChange={setIsDetailDrawerOpen}
-        supplier={selectedSupplier}
-        movements={selectedSupplierMovements}
-        onEditSupplier={(s) => {
-          setIsDetailDrawerOpen(false);
-          handleOpenEditModal(s);
-        }}
-        onToggleArchive={handleToggleArchive}
-      />
+        {isDetailDrawerOpen && (
+          <SupplierDetailDrawer
+            open={isDetailDrawerOpen}
+            onOpenChange={setIsDetailDrawerOpen}
+            supplier={selectedSupplier}
+            movements={selectedSupplierMovements}
+            onEditSupplier={(s) => {
+              setIsDetailDrawerOpen(false);
+              handleOpenEditModal(s);
+            }}
+            onToggleArchive={handleToggleArchive}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

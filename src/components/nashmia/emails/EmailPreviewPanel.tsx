@@ -1,16 +1,9 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Mail,
-  Trash2,
-  AlertOctagon,
-  Clock,
-  FolderInput,
   FolderPlus,
-  FolderCheck,
   Check,
-  Tag,
-  MoreVertical,
   ChevronLeft,
   ChevronRight,
   Reply,
@@ -20,23 +13,15 @@ import {
   Send,
   FileText,
   CheckCircle2,
-  XCircle,
-  AlertCircle,
   ShieldCheck,
   Loader2,
   RefreshCw,
   FileCheck2,
-  Bot,
-  Cpu,
   RotateCcw,
-  MessageSquare,
   ChevronDown,
   ChevronUp,
-  DollarSign,
-  Layers,
-  Calendar,
-  Anchor,
-  ExternalLink,
+  ArrowLeft,
+  FileEdit,
 } from "lucide-react";
 import type { EmailMessageRecord } from "@/types/email.types";
 import { cn } from "@/lib/utils";
@@ -44,13 +29,16 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { saveDriveDocument } from "@/components/nashmia/documents/documents-data";
 import { updateLocalBooking, getLocalBookings } from "@/lib/supabase-services";
-import { getSenderAvatar, formatCardTimestamp } from "./EmailListPanel";
+import { formatCardTimestamp } from "./EmailListPanel";
 import { classifyConfirmationDeterministic } from "@/lib/forwarder-confirmation-detector";
-import {
-  processAutomaticMovementConfirmation,
-  type MovementConfirmationResult,
-} from "@/lib/movement-confirmation-engine";
+import { type MovementConfirmationResult } from "@/lib/movement-confirmation-engine";
 import { EmailPreviewSkeleton } from "@/components/nashmia/skeletons/EmailSkeletons";
+
+const MovementLifecycleDrawer = lazy(() =>
+  import("@/components/nashmia/movements/MovementLifecycleDrawer").then((m) => ({
+    default: m.MovementLifecycleDrawer,
+  })),
+);
 
 interface EmailPreviewPanelProps {
   email: EmailMessageRecord | null;
@@ -59,6 +47,7 @@ interface EmailPreviewPanelProps {
   onSelectEmail?: (email: EmailMessageRecord) => void;
   onRetry?: (email: EmailMessageRecord) => void;
   onOpenDraftModal?: (email: EmailMessageRecord) => void;
+  onMobileBack?: () => void;
   isRetrying?: boolean;
 }
 
@@ -69,6 +58,7 @@ export function EmailPreviewPanel({
   onSelectEmail,
   onRetry,
   onOpenDraftModal,
+  onMobileBack,
   isRetrying = false,
 }: EmailPreviewPanelProps) {
   const { user, profile } = useAuth();
@@ -88,7 +78,6 @@ export function EmailPreviewPanel({
     detectedBy: string;
   } | null>(null);
 
-  // Thread computation
   const threadMessages = useMemo(() => {
     if (!email) return [];
     if (allEmails.length === 0) return [email];
@@ -125,7 +114,6 @@ export function EmailPreviewPanel({
     });
   }, [allEmails, email]);
 
-  // Pagination navigation
   const currentIndex = useMemo(() => {
     if (!email || allEmails.length === 0) return 0;
     const idx = allEmails.findIndex((e) => e.id === email.id);
@@ -135,19 +123,23 @@ export function EmailPreviewPanel({
   const totalCount = allEmails.length > 0 ? allEmails.length : 1;
 
   const handlePrev = () => {
-    if (currentIndex > 0 && onSelectEmail) {
-      onSelectEmail(allEmails[currentIndex - 1]);
+    const prevEmail = allEmails[currentIndex - 1];
+    if (currentIndex > 0 && prevEmail && onSelectEmail) {
+      onSelectEmail(prevEmail);
     }
   };
 
   const handleNext = () => {
-    if (currentIndex < allEmails.length - 1 && onSelectEmail) {
-      onSelectEmail(allEmails[currentIndex + 1]);
+    const nextEmail = allEmails[currentIndex + 1];
+    if (currentIndex < allEmails.length - 1 && nextEmail && onSelectEmail) {
+      onSelectEmail(nextEmail);
     }
   };
 
-  // Real attachments only — no fake demo fallbacks
-  const attachments = email?.attachments && email.attachments.length > 0 ? email.attachments : [];
+  const attachments = useMemo(
+    () => (email?.attachments && email.attachments.length > 0 ? email.attachments : []),
+    [email?.attachments],
+  );
 
   const [savingAttMap, setSavingAttMap] = useState<Record<string, boolean>>({});
   const [savedAttMap, setSavedAttMap] = useState<Record<string, boolean>>({});
@@ -201,7 +193,7 @@ export function EmailPreviewPanel({
             new CustomEvent("nashmia:document-saved", { detail: resData.document }),
           );
           if (notify) {
-            toast.success(`Saved "${rawName}" to Documents page and Supabase database!`);
+            toast.success(`Saved "${rawName}" to Documents repository.`);
           }
         } else if (notify) {
           toast.error(`Could not save "${rawName}". Please try again.`);
@@ -218,9 +210,8 @@ export function EmailPreviewPanel({
     [email],
   );
 
-  // Background auto-save for unpersisted incoming attachments
   useEffect(() => {
-    if (!email || !attachments || attachments.length === 0) return;
+    if (!email || attachments.length === 0) return;
     attachments.forEach((att) => {
       const rawName = String(att.filename || att.name || "Attachment.pdf").trim();
       const key = `${rawName}-${att.size}`;
@@ -228,7 +219,7 @@ export function EmailPreviewPanel({
         void handleSaveAttachmentToDocuments(att as Record<string, unknown>, false);
       }
     });
-  }, [email?.id, attachments, handleSaveAttachmentToDocuments, savedAttMap]);
+  }, [email, attachments, handleSaveAttachmentToDocuments, savedAttMap]);
 
   if (!email) {
     if (isLoading) {
@@ -236,41 +227,39 @@ export function EmailPreviewPanel({
     }
 
     return (
-      <div className="hidden lg:flex flex-1 items-center justify-center bg-white rounded-2xl border border-slate-200/80 p-12 text-center shadow-xs">
-        <div className="max-w-xs space-y-3">
-          <div className="size-14 rounded-full bg-slate-50 text-slate-400 grid place-items-center mx-auto ring-1 ring-slate-100">
-            <Mail className="size-6" />
+      <div className="hidden lg:flex flex-1 items-center justify-center bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/80 dark:border-white/10 p-12 text-center">
+        <div className="max-w-xs space-y-2.5">
+          <div className="size-11 rounded-full bg-slate-100 dark:bg-[#161922] text-slate-400 dark:text-zinc-500 grid place-items-center mx-auto">
+            <Mail className="size-5" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">Select an email to read</h3>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Choose any conversation from the list to view its contents, attachments, and activity
-            history.
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+            Select an email to read
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+            Choose any conversation from the list to view its details, attachments, and booking
+            updates.
           </p>
         </div>
       </div>
     );
   }
 
-  // Active sender info
   const senderName =
     email.direction === "outbound"
       ? email.toName || email.forwarderName || "Recipient"
       : email.fromName ||
         email.forwarderName ||
         (email.fromEmail
-          ? email.fromEmail.split("@")[0].replace(/[._-]/g, " ")
+          ? email.fromEmail.split("@")[0]?.replace(/[._-]/g, " ") || "Freight Forwarder"
           : "Freight Forwarder");
   const senderEmail =
     email.direction === "outbound" ? email.toEmail : email.fromEmail || "operations@forwarder.com";
-  const senderAvatar = getSenderAvatar(senderName, senderEmail);
 
   const currentUserName =
     profile?.full_name || profile?.name || user?.email?.split("@")[0] || "You";
   const currentUserInitial = (currentUserName[0] || "Y").toUpperCase();
-
   const formattedTime = formatCardTimestamp(email.sentAt || email.createdAt);
 
-  // Confirmation state
   const activeConfStatus = localConfirmation?.status || email.confirmationStatus || "NEEDS_REVIEW";
   const activeConfidence = localConfirmation
     ? localConfirmation.confidence
@@ -292,15 +281,13 @@ export function EmailPreviewPanel({
   const cond3ForwarderValid = Boolean(email.forwarderId || email.forwarderName);
   const cond4GenuineReply = email.direction === "inbound";
   const cond5DetectorConfirmed = activeConfStatus === "CONFIRMED";
-  const cond6NoConflict = true;
 
   const allStep5ConditionsMet =
     cond1ValidBooking &&
     cond2ExactMatch &&
     cond3ForwarderValid &&
     cond4GenuineReply &&
-    cond5DetectorConfirmed &&
-    cond6NoConflict;
+    cond5DetectorConfirmed;
 
   const isMovementAlreadyAutoConfirmed =
     step5Result?.actionTaken === "AUTO_CONFIRMED" ||
@@ -406,13 +393,13 @@ export function EmailPreviewPanel({
   const handleExecuteStep5Confirmation = async () => {
     setIsConfirmingMovement(true);
     try {
-      const movementRef = email.movementNumber || email.bookingReference;
+      const ref = email.movementNumber || email.bookingReference;
       const res = await fetch("/api/movements/auto-confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bookingId: email.bookingId,
-          movementNumber: movementRef,
+          movementNumber: ref,
           forwarderId: email.forwarderId,
           forwarderName: email.forwarderName,
           emailMessageId: email.id,
@@ -437,7 +424,6 @@ export function EmailPreviewPanel({
         const targetRef = email.movementNumber || email.bookingReference || result.movementNumber;
         const targetId = email.bookingId || result.bookingId || targetRef;
 
-        // 1. Immediately update client-side local storage bookings
         if (targetId) {
           updateLocalBooking(targetId, {
             status: "Booking Confirmed",
@@ -457,7 +443,6 @@ export function EmailPreviewPanel({
           });
         }
 
-        // 2. Dispatch events for real-time reactivity across all pages
         if (typeof window !== "undefined") {
           window.dispatchEvent(
             new CustomEvent("nashmia_booking_confirmed", {
@@ -492,17 +477,16 @@ export function EmailPreviewPanel({
           );
         }
 
-        // 3. Invalidate TanStack query cache for booking-requests and movements
         void queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
         void queryClient.invalidateQueries({ queryKey: ["bookings"] });
         void queryClient.invalidateQueries({ queryKey: ["movements"] });
 
         toast.success(
-          targetRef ? `Movement ${targetRef} auto-confirmed!` : "Booking confirmation step updated",
+          targetRef ? `Movement ${targetRef} confirmed!` : "Booking confirmation step updated",
         );
       }
     } catch {
-      toast.error("Step 5 execution failed");
+      toast.error("Confirmation update failed");
     } finally {
       setIsConfirmingMovement(false);
     }
@@ -519,7 +503,16 @@ export function EmailPreviewPanel({
           to: senderEmail,
           subject: email.subject.startsWith("Re:") ? email.subject : `Re: ${email.subject}`,
           body: quickReplyText,
-          threadId: email.gmailThreadId,
+          threadId: email.gmailThreadId || email.threadId,
+          gmailThreadId: email.gmailThreadId,
+          bookingId: email.bookingId,
+          movementNumber: email.movementNumber || email.bookingReference,
+          bookingReference: email.bookingReference,
+          forwarderId: email.forwarderId,
+          emailType:
+            email.emailType && email.emailType !== "GENERAL" && email.emailType !== "SYSTEM"
+              ? email.emailType
+              : "BOOKING_UPDATE",
         }),
       });
       const data = await res.json();
@@ -536,63 +529,81 @@ export function EmailPreviewPanel({
     }
   };
 
+  const senderInitials =
+    senderName
+      .split(" ")
+      .map((n) => n[0])
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() || "EM";
+
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden select-none">
-      {/* 1. Top Action Toolbar */}
-      <div className="flex items-center justify-between px-6 py-3.5 border-b border-slate-100">
-        {/* Left Actions */}
-        <div className="flex items-center gap-1 sm:gap-2 text-slate-400">
+    <div className="flex-1 flex flex-col min-w-0 h-full bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden select-none">
+      {/* 1. Minimal Action Toolbar */}
+      <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-slate-100 dark:border-white/[0.06] shrink-0">
+        <div className="flex items-center gap-1.5">
+          {onMobileBack && (
+            <button
+              type="button"
+              onClick={onMobileBack}
+              className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer mr-1"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>Back</span>
+            </button>
+          )}
+
+          {onOpenDraftModal && (
+            <button
+              type="button"
+              onClick={() => onOpenDraftModal(email)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              {email.status === "DRAFT" ? (
+                <>
+                  <FileEdit className="size-3.5" />
+                  <span>Edit Draft</span>
+                </>
+              ) : (
+                <>
+                  <Reply className="size-3.5" />
+                  <span>Reply</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {email.status === "FAILED" && onRetry && (
+            <button
+              type="button"
+              onClick={() => onRetry(email)}
+              disabled={isRetrying}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RotateCcw className={cn("size-3.5", isRetrying && "animate-spin")} />
+              <span>{isRetrying ? "Retrying..." : "Retry"}</span>
+            </button>
+          )}
+
           <button
             type="button"
-            title="Delete"
-            onClick={() => toast.info("Email moved to trash")}
-            className="p-2 rounded-xl hover:bg-slate-100 hover:text-slate-800 transition-colors"
+            onClick={() => setIsStarred((v) => !v)}
+            title="Star message"
+            aria-label="Star message"
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-400 dark:text-zinc-400 hover:text-amber-500 dark:hover:text-amber-400 transition-colors cursor-pointer"
           >
-            <Trash2 className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            title="Report Spam"
-            onClick={() => toast.info("Marked as spam")}
-            className="p-2 rounded-xl hover:bg-slate-100 hover:text-slate-800 transition-colors"
-          >
-            <AlertOctagon className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            title="Snooze"
-            onClick={() => toast.info("Email snoozed")}
-            className="p-2 rounded-xl hover:bg-slate-100 hover:text-slate-800 transition-colors"
-          >
-            <Clock className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            title="Move to folder"
-            onClick={() => toast.info("Choose a folder to move this message")}
-            className="p-2 rounded-xl hover:bg-slate-100 hover:text-slate-800 transition-colors"
-          >
-            <FolderInput className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            title="Tags"
-            onClick={() => toast.info("Tag assigned")}
-            className="p-2 rounded-xl hover:bg-slate-100 hover:text-slate-800 transition-colors"
-          >
-            <Tag className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            title="More Options"
-            className="p-2 rounded-xl hover:bg-slate-100 hover:text-slate-800 transition-colors"
-          >
-            <MoreVertical className="size-4.5" />
+            <Star
+              className={cn(
+                "size-4",
+                isStarred && "fill-amber-400 text-amber-400 stroke-amber-400",
+              )}
+            />
           </button>
         </div>
 
         {/* Right Pagination */}
-        <div className="flex items-center gap-3 text-xs font-medium text-slate-400">
+        <div className="flex items-center gap-2 text-xs text-slate-400 dark:text-zinc-500 tabular-nums">
           <span>
             {currentIndex + 1} of {totalCount}
           </span>
@@ -602,7 +613,8 @@ export function EmailPreviewPanel({
               onClick={handlePrev}
               disabled={currentIndex <= 0}
               title="Previous email"
-              className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:opacity-30 disabled:hover:bg-transparent"
+              aria-label="Previous email"
+              className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-600 dark:text-zinc-300 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
             >
               <ChevronLeft className="size-4" />
             </button>
@@ -611,7 +623,8 @@ export function EmailPreviewPanel({
               onClick={handleNext}
               disabled={currentIndex >= totalCount - 1}
               title="Next email"
-              className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:opacity-30 disabled:hover:bg-transparent"
+              aria-label="Next email"
+              className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-600 dark:text-zinc-300 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
             >
               <ChevronRight className="size-4" />
             </button>
@@ -619,131 +632,86 @@ export function EmailPreviewPanel({
         </div>
       </div>
 
-      {/* 2. Sender Profile Header */}
-      <div className="flex items-center justify-between px-6 pt-5 pb-3">
-        <div className="flex items-center gap-3.5">
-          <div className="size-11 rounded-full grid place-items-center bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs tracking-wider shadow-2xs shrink-0">
-            {senderName
-              .split(" ")
-              .map((n) => n[0])
-              .filter(Boolean)
-              .slice(0, 2)
-              .join("")
-              .toUpperCase() || "EM"}
-          </div>
-          <div>
-            <h3 className="text-[16px] font-bold text-slate-900 leading-tight">{senderName}</h3>
-            <p className="text-xs text-slate-400 font-normal mt-0.5">&lt;{senderEmail}&gt;</p>
-          </div>
-        </div>
+      {/* 2. Subject & Sender Header */}
+      <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100 dark:border-white/[0.06] space-y-4 shrink-0">
+        <h2 className="text-lg sm:text-xl font-bold text-slate-950 dark:text-zinc-100 tracking-tight leading-snug">
+          {email.subject}
+        </h2>
 
-        {/* Timestamp & Quick Header Icons */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-400 font-medium whitespace-nowrap mr-1">
-            {formattedTime}
-          </span>
-          <button
-            type="button"
-            onClick={() => onOpenDraftModal?.(email)}
-            title="Reply"
-            className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors"
-          >
-            <Reply className="size-4.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsStarred((v) => !v)}
-            title="Star message"
-            className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 hover:text-amber-500 transition-colors"
-          >
-            <Star
-              className={cn(
-                "size-4.5",
-                isStarred && "fill-amber-400 text-amber-400 stroke-amber-400",
-              )}
-            />
-          </button>
-          <button
-            type="button"
-            title="More message actions"
-            className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors"
-          >
-            <MoreVertical className="size-4.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Confirmed Booking Banner */}
-      {isConfirmed && (
-        <div className="mx-6 mt-3 p-4 rounded-xl bg-gradient-to-r from-emerald-50 via-emerald-50/70 to-teal-50/50 border border-emerald-300 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="size-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <CheckCircle2 className="size-5 stroke-[2.5]" />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="size-9 rounded-full grid place-items-center bg-slate-100 dark:bg-[#161922] text-slate-700 dark:text-zinc-200 font-semibold text-xs shrink-0">
+              {senderInitials}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center flex-wrap gap-2">
-                <span className="text-sm font-bold text-emerald-950">
-                  Booking Confirmed by Forwarder
-                </span>
-                {movementRef && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-emerald-300 text-emerald-800 text-xs font-mono font-bold shadow-2xs">
-                    {movementRef}
-                  </span>
-                )}
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800 text-[11px] font-semibold border border-emerald-200">
-                  Space Secured
-                </span>
-              </div>
-              <p className="text-xs text-emerald-800 mt-0.5 leading-normal">
-                {email.forwarderName
-                  ? `${email.forwarderName} has confirmed space and vessel allocation.`
-                  : "The forwarder has confirmed this booking and secured cargo space."}
+              <p className="text-[13.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate leading-tight">
+                {senderName}
+              </p>
+              <p className="text-xs text-slate-400 dark:text-zinc-500 truncate mt-0.5">
+                {senderEmail}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+          <span className="text-xs text-slate-400 dark:text-zinc-500 font-medium whitespace-nowrap shrink-0 tabular-nums">
+            {formattedTime}
+          </span>
+        </div>
+
+        {/* Clean Single Confirmation Strip */}
+        {isConfirmed && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/[0.08] border border-emerald-200/80 dark:border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div className="min-w-0 flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs">
+                <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  Booking Confirmed
+                </span>
+                {movementRef && (
+                  <>
+                    <span className="text-emerald-400 dark:text-emerald-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono font-semibold text-emerald-800 dark:text-emerald-300">
+                      {movementRef}
+                    </span>
+                  </>
+                )}
+                <span className="text-emerald-400 dark:text-emerald-600" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-emerald-800/90 dark:text-emerald-300/90 truncate">
+                  {email.forwarderName ? `${email.forwarderName} confirmed space` : "Space secured"}
+                </span>
+              </div>
+            </div>
+
             {movementRef && (
               <button
                 type="button"
                 onClick={() => setIsDrawerOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition-colors shrink-0 self-start sm:self-center cursor-pointer"
               >
-                <ShieldCheck className="size-3.5" />
                 <span>View Movement</span>
               </button>
             )}
           </div>
-        </div>
-      )}
-
-      {/* 3. Subject Title */}
-      <div className="px-6 py-2">
-        <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-snug flex items-center flex-wrap gap-2">
-          <span>{email.subject}</span>
-          {isConfirmed && movementRef && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-mono font-bold">
-              <CheckCircle2 className="size-3 text-emerald-600" />
-              {movementRef}
-            </span>
-          )}
-        </h2>
+        )}
       </div>
 
-      {/* 4. Scrollable Message Body & Attachments */}
-      <div className="flex-1 overflow-y-auto px-6 py-3 space-y-6 scrollbar-thin scrollbar-thumb-slate-200">
-        {/* Email Body Paragraphs */}
-        <div className="text-[14px] text-slate-700 leading-relaxed font-normal whitespace-pre-wrap space-y-4">
+      {/* 3. Scrollable Body, Attachments & Lifecycle */}
+      <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6 select-text scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-white/10">
+        <div className="text-[14px] text-slate-700 dark:text-zinc-300 leading-[1.7] font-normal whitespace-pre-wrap">
           {email.body || email.snippet || "(No message body content provided)"}
         </div>
 
-        {/* Attachments Section */}
+        {/* Attachments */}
         {attachments.length > 0 && (
-          <div className="pt-3 border-t border-slate-100">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Paperclip className="size-4 text-blue-600 stroke-[2.5]" />
-                <span>{attachments.length} Attachments</span>
+          <div className="pt-4 border-t border-slate-100 dark:border-white/[0.06] space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                <Paperclip className="size-3.5 text-slate-500 dark:text-zinc-400" />
+                <span className="tabular-nums">{attachments.length} Attachments</span>
               </span>
               <button
                 type="button"
@@ -800,13 +768,13 @@ export function EmailPreviewPanel({
                   });
                   toast.success(`Downloading ${attachments.length} attachment(s)...`);
                 }}
-                className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                className="text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:underline cursor-pointer"
               >
                 Download All
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {attachments.map((att, idx) => {
                 const rawName = String(att.filename || att.name || "Attachment.pdf").trim();
                 const key = `${rawName}-${att.size}`;
@@ -816,47 +784,45 @@ export function EmailPreviewPanel({
                 return (
                   <div
                     key={idx}
-                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-100/70 transition-colors gap-2"
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="size-8 rounded-lg bg-white border border-slate-200 grid place-items-center shrink-0">
-                        <FileText className="size-4 text-blue-600" />
+                      <div className="size-8 rounded-lg bg-white dark:bg-[#111318] border border-slate-200/80 dark:border-white/10 grid place-items-center shrink-0">
+                        <FileText className="size-4 text-slate-600 dark:text-zinc-300" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-slate-800 truncate" title={rawName}>
+                        <p
+                          className="text-xs font-medium text-slate-800 dark:text-zinc-100 truncate"
+                          title={rawName}
+                        >
                           {rawName}
                         </p>
-                        <p className="text-[11px] text-slate-400">{att.size}</p>
+                        <p className="text-[11px] text-slate-400 dark:text-zinc-500">{att.size}</p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() =>
                           handleSaveAttachmentToDocuments(att as Record<string, unknown>, true)
                         }
                         disabled={isSaving}
-                        title={
-                          isSaved
-                            ? "Attachment is saved in Documents repository and Supabase database"
-                            : "Save this attachment to Documents page & Supabase database"
-                        }
                         className={cn(
-                          "px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer",
+                          "px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer",
                           isSaved
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-white text-blue-700 hover:bg-blue-50 border border-blue-200 shadow-2xs",
+                            ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/[0.06]",
                         )}
                       >
                         {isSaving ? (
-                          <Loader2 className="size-3 animate-spin text-blue-600" />
+                          <Loader2 className="size-3 animate-spin" />
                         ) : isSaved ? (
-                          <Check className="size-3 text-emerald-600 stroke-[2.5]" />
+                          <Check className="size-3" />
                         ) : (
-                          <FolderPlus className="size-3 text-blue-600" />
+                          <FolderPlus className="size-3" />
                         )}
-                        <span>{isSaved ? "Saved" : isSaving ? "Saving..." : "Save to Docs"}</span>
+                        <span>{isSaved ? "Saved" : isSaving ? "Saving" : "Save"}</span>
                       </button>
 
                       <button
@@ -914,12 +880,13 @@ export function EmailPreviewPanel({
                             toast.success(`Downloading ${filename}...`);
                             return;
                           }
-                          toast.info(`Attachment "${filename}" is being synchronized from Gmail.`);
+                          toast.info(`Attachment "${filename}" is syncing from Gmail.`);
                         }}
                         title={`Download ${rawName}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-white transition-colors cursor-pointer border border-transparent hover:border-slate-200"
+                        aria-label={`Download ${rawName}`}
+                        className="p-1.5 rounded-lg text-slate-400 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-[#111318] transition-colors cursor-pointer"
                       >
-                        <Download className="size-4" />
+                        <Download className="size-3.5" />
                       </button>
                     </div>
                   </div>
@@ -929,68 +896,76 @@ export function EmailPreviewPanel({
           </div>
         )}
 
-        {/* 5. Booking Intelligence & Lifecycle Integration (Preserving All Functionality) */}
+        {/* Booking Lifecycle & Thread Details */}
         {(email.bookingReference || email.direction === "inbound" || email.status === "FAILED") && (
           <div className="pt-2">
             <button
               type="button"
               onClick={() => setIsSystemDetailsOpen((v) => !v)}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-700 hover:bg-slate-100/70 transition-colors"
+              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50/70 dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100/70 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="size-4 text-blue-600" />
-                <span>
-                  Booking Intelligence & Lifecycle{" "}
-                  {email.bookingReference ? `(#${email.bookingReference})` : ""}
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="size-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+                <span className="truncate">
+                  Booking Lifecycle {email.bookingReference ? `· ${email.bookingReference}` : ""}
                 </span>
                 {isMovementAlreadyAutoConfirmed && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                    Confirmed ✓
+                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+                    · Confirmed
                   </span>
                 )}
               </div>
               {isSystemDetailsOpen ? (
-                <ChevronUp className="size-4 text-slate-400" />
+                <ChevronUp className="size-4 text-slate-400 dark:text-zinc-500 shrink-0" />
               ) : (
-                <ChevronDown className="size-4 text-slate-400" />
+                <ChevronDown className="size-4 text-slate-400 dark:text-zinc-500 shrink-0" />
               )}
             </button>
 
             {isSystemDetailsOpen && (
-              <div className="mt-2 p-4 rounded-xl bg-white border border-slate-200 space-y-3 animate-in fade-in duration-150 text-xs">
-                {/* Status and Match Details */}
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800">
-                    Movement Validation: {activeConfStatus}
+              <div className="mt-2 p-4 rounded-xl bg-white dark:bg-[#161922]/70 border border-slate-200/80 dark:border-white/10 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                    Validation: {activeConfStatus}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={isDetecting}
+                      onClick={handleReevaluateConfirmation}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-200 font-medium cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={cn("size-3", isDetecting && "animate-spin")} />
+                      <span>Re-scan</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setIsDrawerOpen(true)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-200 font-medium cursor-pointer"
                     >
-                      <FileCheck2 className="size-3.5 text-blue-600" />
-                      <span>View Lifecycle Drawer</span>
+                      <FileCheck2 className="size-3.5" />
+                      <span>View Lifecycle</span>
                     </button>
                     <button
                       type="button"
                       disabled={isConfirmingMovement}
                       onClick={handleExecuteStep5Confirmation}
-                      className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-950 font-medium cursor-pointer disabled:opacity-50"
                     >
                       <RefreshCw className={cn("size-3", isConfirmingMovement && "animate-spin")} />
-                      <span>Auto-Confirm Movement</span>
+                      <span>Confirm Movement</span>
                     </button>
                   </div>
                 </div>
 
-                <p className="text-slate-600 text-xs leading-relaxed">{activeReason}</p>
+                <p className="text-slate-500 dark:text-zinc-400 text-xs leading-relaxed">
+                  {activeReason}
+                </p>
 
-                {/* Email Thread Messages */}
                 {threadMessages.length > 1 && (
-                  <div className="space-y-2 pt-2 border-t border-slate-100">
-                    <span className="font-bold text-slate-800 block">
-                      Conversation Thread ({threadMessages.length} messages)
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+                    <span className="font-semibold text-slate-800 dark:text-zinc-100 block">
+                      Thread ({threadMessages.length} messages)
                     </span>
                     <div className="space-y-1.5">
                       {threadMessages.map((msg, i) => (
@@ -998,16 +973,16 @@ export function EmailPreviewPanel({
                           key={msg.id}
                           onClick={() => onSelectEmail?.(msg)}
                           className={cn(
-                            "p-2.5 rounded-lg border text-xs cursor-pointer flex items-center justify-between",
+                            "p-2 rounded-lg border text-xs cursor-pointer flex items-center justify-between gap-2",
                             msg.id === email.id
-                              ? "bg-blue-50/70 border-blue-200 font-semibold text-blue-900"
-                              : "bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700",
+                              ? "bg-slate-100 dark:bg-white/[0.08] border-slate-300 dark:border-white/20 font-semibold text-slate-950 dark:text-white"
+                              : "bg-slate-50 dark:bg-[#111318] border-slate-200/80 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-300",
                           )}
                         >
                           <span className="truncate">
                             {i + 1}. {msg.fromName || msg.fromEmail} — {msg.subject}
                           </span>
-                          <span className="text-[11px] text-slate-400 whitespace-nowrap ml-2">
+                          <span className="text-[11px] text-slate-400 dark:text-zinc-500 whitespace-nowrap tabular-nums">
                             {formatCardTimestamp(msg.sentAt || msg.createdAt)}
                           </span>
                         </div>
@@ -1021,10 +996,10 @@ export function EmailPreviewPanel({
         )}
       </div>
 
-      {/* 6. Bottom Reply Input Bar (Matching Reference Design) */}
-      <div className="p-4 px-6 border-t border-slate-100 bg-white">
-        <div className="flex items-center gap-3 bg-slate-50 rounded-2xl border border-slate-200/80 px-4 py-2.5 focus-within:bg-white focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/10 transition-all">
-          <div className="size-8 rounded-full grid place-items-center bg-[#0FA3B1] text-white font-bold text-xs tracking-wider shadow-2xs shrink-0">
+      {/* 4. Minimal Quick Reply Bar */}
+      <div className="px-4 sm:px-6 py-3.5 border-t border-slate-100 dark:border-white/[0.06] bg-white dark:bg-[#111318] shrink-0">
+        <div className="flex items-center gap-2.5 bg-slate-50/80 dark:bg-[#161922] rounded-xl border border-slate-200/80 dark:border-white/10 px-3.5 py-2 focus-within:bg-white dark:focus-within:bg-[#161922] focus-within:border-slate-400 dark:focus-within:border-white/25 transition-colors">
+          <div className="size-7 rounded-full grid place-items-center bg-slate-950 dark:bg-white text-white dark:text-slate-950 font-semibold text-[11px] shrink-0">
             {currentUserInitial}
           </div>
           <input
@@ -1033,13 +1008,14 @@ export function EmailPreviewPanel({
             onChange={(e) => setQuickReplyText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSendQuickReply()}
             placeholder={`Reply to ${senderName}...`}
-            className="flex-1 bg-transparent text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
           />
           <button
             type="button"
             onClick={handleSendQuickReply}
             disabled={isSendingQuickReply || !quickReplyText.trim()}
-            className="size-8 rounded-xl bg-blue-600 hover:bg-blue-700 text-white grid place-items-center transition-colors shadow-xs disabled:opacity-40 disabled:hover:bg-blue-600 cursor-pointer shrink-0"
+            aria-label="Send quick reply"
+            className="size-8 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-950 grid place-items-center transition-colors disabled:opacity-35 cursor-pointer shrink-0"
           >
             <Send className="size-3.5" />
           </button>
@@ -1047,12 +1023,16 @@ export function EmailPreviewPanel({
       </div>
 
       {/* Connected Movement Drawer */}
-      <MovementLifecycleDrawer
-        isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
-        bookingId={email.bookingId}
-        initialReference={email.movementNumber || email.bookingReference}
-      />
+      {isDrawerOpen && (
+        <Suspense fallback={null}>
+          <MovementLifecycleDrawer
+            isOpen={isDrawerOpen}
+            onClose={() => setIsDrawerOpen(false)}
+            bookingId={email.bookingId}
+            initialReference={email.movementNumber || email.bookingReference}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

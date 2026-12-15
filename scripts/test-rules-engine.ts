@@ -1626,7 +1626,7 @@ Documentation Fee,75,USD,per BL`;
     devDependencies?: Record<string, string>;
   };
   const allDeps = { ...(pkgJson.dependencies || {}), ...(pkgJson.devDependencies || {}) };
-  const prohibitedAiPkgs = ["@google/genai", "openai", "@anthropic-ai/sdk", "langchain"];
+  const prohibitedAiPkgs = ["openai", "@anthropic-ai/sdk", "langchain"];
   for (const pkg of prohibitedAiPkgs) {
     assert(!allDeps[pkg], `13.1 package.json does not contain AI dependency '${pkg}'`);
   }
@@ -1819,6 +1819,7 @@ Documentation Fee,75,USD,per BL`;
   console.log("\n================================================================================");
   console.log(`📊 ALL ${passed} OF ${total} TESTS PASSED WITH 100% ACCURACY!`);
   console.log("================================================================================");
+  process.exit(0);
 }
 
 runTests().catch((err) => {

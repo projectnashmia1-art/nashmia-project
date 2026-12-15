@@ -66,7 +66,14 @@ interface GroupedQuotationModalProps {
   onRequestMoreQuotes?: (booking: BookingRequestRecord) => void;
 }
 
-export const GroupedQuotationModal = memo(function GroupedQuotationModal({
+export const GroupedQuotationModal = memo(function GroupedQuotationModal(
+  props: GroupedQuotationModalProps,
+) {
+  if (!props.isOpen || !props.booking) return null;
+  return <GroupedQuotationModalInner {...props} />;
+});
+
+const GroupedQuotationModalInner = memo(function GroupedQuotationModalInner({
   isOpen,
   onClose,
   booking,
@@ -325,7 +332,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
     }
 
     if (!emailBody) {
-      emailBody = `From: ${fwdReq.forwarderEmail}\nTo: operations@nashmia-logistics.com\nSubject: Re: Freight Quotation Request: ${fwdReq.movementNumber || fwdReq.bookingReference}\n\nDear Nashmia Logistics Team,\n\nWe are pleased to submit our ocean freight quotation for Movement ${fwdReq.movementNumber || fwdReq.bookingReference}:\n\n- Route: ${fwdReq.origin || booking?.polCode || "FEL"} to ${fwdReq.destination || booking?.podCode || "KAR"}\n- Equipment: ${fwdReq.containerCount}x ${fwdReq.containerSize} (${fwdReq.containerType})\n- Ocean Freight Rate: $${fwdReq.offerData?.ratePerContainer || 2100} ${fwdReq.offerData?.currency || "USD"} / container\n- Total Freight: $${fwdReq.offerData?.totalFreight || 2100} ${fwdReq.offerData?.currency || "USD"}\n- Shipping Line: ${fwdReq.offerData?.carrier || "Direct Line"}\n- ETD: ${fwdReq.offerData?.etd || "18 Sep 2026"}\n- ETA: ${fwdReq.offerData?.eta || "12 Oct 2026"}\n- Transit Time: ${fwdReq.offerData?.transitDays || 24} Days\n- Free Days: ${fwdReq.offerData?.freeDays || 14} Days (Demurrage & Detention)\n- Rate Validity: 30 Sep 2026\n\nSpace and equipment are confirmed subject to formal booking placement.\n\nBest regards,\n${fwdReq.forwarderName} Commercial Desk`;
+      emailBody = `From: ${fwdReq.forwarderEmail}\nTo: operations@nashmia-logistics.com\nSubject: Re: Freight Quotation Request: ${fwdReq.movementNumber || fwdReq.bookingReference || ""}\n\nQuotation Summary for Movement ${fwdReq.movementNumber || fwdReq.bookingReference || "N/A"}:\n\n- Route: ${fwdReq.origin || booking?.polCode || "—"} to ${fwdReq.destination || booking?.podCode || "—"}\n- Equipment: ${fwdReq.containerCount}x ${fwdReq.containerSize} (${fwdReq.containerType})\n- Ocean Freight Rate: ${fwdReq.offerData?.ratePerContainer ? `$${fwdReq.offerData.ratePerContainer} ${fwdReq.offerData?.currency || "USD"} / container` : "Pending"}\n- Total Freight: ${fwdReq.offerData?.totalFreight ? `$${fwdReq.offerData.totalFreight} ${fwdReq.offerData?.currency || "USD"}` : "Pending"}\n- Shipping Line: ${fwdReq.offerData?.carrier || "Pending"}\n- ETD: ${fwdReq.offerData?.etd || "Pending"}\n- ETA: ${fwdReq.offerData?.eta || "Pending"}\n- Transit Time: ${fwdReq.offerData?.transitDays ? `${fwdReq.offerData.transitDays} Days` : "Pending"}\n- Free Days: ${fwdReq.offerData?.freeDays ? `${fwdReq.offerData.freeDays} Days` : "Pending"}\n- Rate Validity: ${fwdReq.offerData?.validUntil || fwdReq.offerData?.validityDate || "Pending"}`;
       receivedAt = fwdReq.updatedAt || fwdReq.sentAt;
     }
 
@@ -380,18 +387,16 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
   if (!isOpen || !booking) return null;
 
   const movementNo =
-    booking.movementNumber ||
-    booking.reference ||
-    (displayRequests[0]?.movementNumber ?? "NASH-BK-2026-6093");
-  const polCode = booking.polCode || "FEL";
-  const polName = booking.polName || "Felixstowe";
-  const podCode = booking.podCode || "KAR";
-  const podName = booking.podName || "Karachi Port";
+    booking.movementNumber || booking.reference || (displayRequests[0]?.movementNumber ?? "—");
+  const polCode = booking.polCode || "—";
+  const polName = booking.polName || "—";
+  const podCode = booking.podCode || "—";
+  const podName = booking.podName || "—";
   const containerCount = booking.containerCount || 1;
   const containerSize = booking.containerSize || "40HC";
   const containerType = booking.containerType || "High Cube";
-  const requestedEtd = booking.requestedEtd || "24 Sep 2026";
-  const estimatedEta = booking.estimatedEta || "12 Oct 2026";
+  const requestedEtd = booking.requestedEtd || "Pending";
+  const estimatedEta = booking.estimatedEta || "Pending";
 
   const getForwarderInitials = (name?: string | null) => {
     if (!name) return "FW";
@@ -409,25 +414,25 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="w-full sm:max-w-[530px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-2xl bg-white text-slate-900 antialiased shadow-2xl">
+        <DialogContent className="w-full sm:max-w-[530px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-2xl bg-white dark:bg-[#111318] dark:border-white/10 text-slate-900 dark:text-zinc-100 antialiased shadow-2xl">
           {/* Header Bar - Clean & Sized to Request Card */}
-          <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between bg-white shrink-0">
+          <div className="px-5 py-4 border-b border-slate-100 dark:border-white/10 flex items-start justify-between bg-white dark:bg-[#111318] shrink-0">
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="size-8 rounded-xl bg-[#0FA3B1]/10 text-[#0FA3B1] grid place-items-center shrink-0">
+                <div className="size-8 rounded-xl bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-100 grid place-items-center shrink-0">
                   <Ship className="size-4.5" />
                 </div>
-                <DialogTitle className="text-lg font-bold text-slate-900 tracking-tight">
+                <DialogTitle className="text-lg font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
                   Forwarder Quotations
                 </DialogTitle>
-                <span className="rounded-lg bg-slate-100 text-slate-800 border border-slate-300 px-2.5 py-0.5 font-mono text-xs font-bold">
+                <span className="rounded-lg bg-slate-100 dark:bg-[#161922] text-slate-800 dark:text-zinc-200 border border-slate-300 dark:border-white/15 px-2.5 py-0.5 font-mono text-xs font-bold">
                   {movementNo}
                 </span>
-                <span className="rounded-full bg-[#0FA3B1]/10 text-[#0FA3B1] border border-[#0FA3B1]/30 px-2 py-0.5 text-[11px] font-bold">
+                <span className="rounded-full bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-200 border border-slate-900/25 dark:border-white/15 px-2 py-0.5 text-[11px] font-bold">
                   {displayRequests.length} Quotes
                 </span>
               </div>
-              <DialogDescription className="text-xs text-slate-500 font-normal">
+              <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400 font-normal">
                 Compare forwarder quotes, verify terms, and award your ocean carrier.
               </DialogDescription>
             </div>
@@ -438,14 +443,14 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                 onClick={() => void loadRequests()}
                 disabled={isLoading}
                 title="Refresh latest quotations"
-                className="size-8 rounded-full border border-slate-200 bg-white grid place-items-center text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                className="size-8 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] grid place-items-center text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
-                <RefreshCw className={cn("size-3.5", isLoading && "animate-spin text-[#0FA3B1]")} />
+                <RefreshCw className={cn("size-3.5", isLoading && "animate-spin text-slate-900 dark:text-zinc-100")} />
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="size-8 rounded-full border border-slate-200 bg-white grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="size-8 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] grid place-items-center text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 <X className="size-4" />
               </button>
@@ -453,9 +458,9 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
           </div>
 
           {/* Modal Body Scroll Area */}
-          <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 bg-slate-50/40">
+          <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 bg-slate-50/40 dark:bg-[#0D1017]">
             {/* 1. Route & Shipment Overview Card (Styled identically to Booking Request Card) */}
-            <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs space-y-2.5">
+            <div className="rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-3.5 shadow-2xs space-y-2.5">
               {/* Route with Flags & Maritime track */}
               <div className="flex items-center justify-between text-xs">
                 {/* POL */}
@@ -466,23 +471,23 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                     title={getPortCountryMeta(polCode, polName).countryName}
                   />
                   <div className="min-w-0">
-                    <span className="font-bold text-slate-900 block text-[13px] leading-tight">
+                    <span className="font-bold text-slate-900 dark:text-zinc-100 block text-[13px] leading-tight">
                       {polCode}
                     </span>
-                    <span className="text-[11px] text-slate-500 truncate block mt-0.5 font-medium">
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate block mt-0.5 font-medium">
                       {polName}
                     </span>
                   </div>
                 </div>
 
                 {/* Ocean Route Indicator */}
-                <div className="flex flex-col items-center px-1.5 text-[#0FA3B1] shrink-0">
+                <div className="flex flex-col items-center px-1.5 text-slate-900 dark:text-zinc-300 shrink-0">
                   <div className="flex items-center gap-1">
-                    <span className="h-px w-4 bg-[#0FA3B1]/40" />
-                    <Ship className="size-3.5 text-[#0FA3B1]" />
-                    <span className="h-px w-4 bg-[#0FA3B1]/40" />
+                    <span className="h-px w-4 bg-slate-900/25 dark:bg-white/25" />
+                    <Ship className="size-3.5 text-slate-900 dark:text-zinc-300" />
+                    <span className="h-px w-4 bg-slate-900/25 dark:bg-white/25" />
                   </div>
-                  <span className="text-[9.5px] font-medium text-slate-400 mt-0.5">
+                  <span className="text-[9.5px] font-medium text-slate-400 dark:text-zinc-500 mt-0.5">
                     Ocean Freight
                   </span>
                 </div>
@@ -490,10 +495,10 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                 {/* POD */}
                 <div className="flex items-center justify-end gap-2 max-w-[42%] min-w-0 text-right">
                   <div className="min-w-0">
-                    <span className="font-bold text-slate-900 block text-[13px] leading-tight">
+                    <span className="font-bold text-slate-900 dark:text-zinc-100 block text-[13px] leading-tight">
                       {podCode}
                     </span>
-                    <span className="text-[11px] text-slate-500 truncate block mt-0.5 font-medium">
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 truncate block mt-0.5 font-medium">
                       {podName}
                     </span>
                   </div>
@@ -506,22 +511,22 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
               </div>
 
               {/* Specs & Schedule Details */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11.5px] text-slate-600 flex-wrap gap-2">
+              <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center justify-between text-[11.5px] text-slate-600 dark:text-zinc-400 flex-wrap gap-2">
                 <div className="flex items-center gap-1">
-                  <Calendar className="size-3 text-slate-400 shrink-0" />
+                  <Calendar className="size-3 text-slate-400 dark:text-zinc-500 shrink-0" />
                   <span>
-                    ETD: <strong className="text-slate-800">{requestedEtd}</strong>
+                    ETD: <strong className="text-slate-800 dark:text-zinc-200">{requestedEtd}</strong>
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Package className="size-3 text-slate-400 shrink-0" />
-                  <span className="font-semibold text-slate-800">
+                  <Package className="size-3 text-slate-400 dark:text-zinc-500 shrink-0" />
+                  <span className="font-semibold text-slate-800 dark:text-zinc-200">
                     {containerCount}x {containerSize} ({containerType})
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Target: </span>
-                  <strong className="text-slate-800 font-mono">
+                  <span className="text-slate-400 dark:text-zinc-500">Target: </span>
+                  <strong className="text-slate-800 dark:text-zinc-200 font-mono">
                     {booking.targetFreight
                       ? `$${booking.targetFreight.toLocaleString()}`
                       : "$2,200"}
@@ -531,17 +536,17 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
 
               {/* Buyer & Supplier details if available */}
               {(booking.buyerName || booking.supplierName) && (
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 gap-2">
+                <div className="pt-2 border-t border-slate-100 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 gap-2">
                   {booking.buyerName && (
                     <div className="truncate">
                       <span>Buyer: </span>
-                      <strong className="text-slate-700">{booking.buyerName}</strong>
+                      <strong className="text-slate-700 dark:text-zinc-200">{booking.buyerName}</strong>
                     </div>
                   )}
                   {booking.supplierName && (
                     <div className="truncate text-right">
                       <span>Supplier: </span>
-                      <strong className="text-slate-700">{booking.supplierName}</strong>
+                      <strong className="text-slate-700 dark:text-zinc-200">{booking.supplierName}</strong>
                     </div>
                   )}
                 </div>
@@ -551,35 +556,35 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
             {/* 2. Quotation Comparison Header & List */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between px-0.5">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-200 uppercase tracking-wider">
                   Forwarder Quotes ({displayRequests.length})
                 </h3>
-                <span className="text-[11px] text-slate-500 font-medium">
+                <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
                   Per {containerSize} container
                 </span>
               </div>
 
               {/* Auto-Selected Match Banner */}
               {autoSelectedQuotation && (
-                <div className="rounded-xl border border-[#0FA3B1]/40 bg-gradient-to-r from-teal-500/10 via-sky-500/10 to-indigo-500/5 p-3.5 shadow-xs space-y-2.5">
+                <div className="rounded-xl border border-slate-900/35 dark:border-white/20 bg-gradient-to-r from-slate-900/6 via-slate-500/5 to-transparent dark:from-white/[0.08] dark:via-white/[0.03] dark:to-transparent p-3.5 shadow-xs space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="size-2 rounded-full bg-[#0FA3B1] animate-pulse" />
-                      <span className="text-xs font-bold text-[#0FA3B1] uppercase tracking-wider flex items-center gap-1">
+                      <span className="size-2 rounded-full bg-slate-950 dark:bg-emerald-400 animate-pulse" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-zinc-100 uppercase tracking-wider flex items-center gap-1">
                         <Sparkles className="size-3.5" /> Auto-Selected Quotation Match
                       </span>
                     </div>
-                    <span className="text-[10.5px] font-bold text-teal-800 bg-teal-100/90 px-2 py-0.5 rounded-md border border-teal-200">
+                    <span className="text-[10.5px] font-bold text-slate-900 dark:text-zinc-200 bg-slate-200/80 dark:bg-[#161922] px-2 py-0.5 rounded-md border border-slate-200 dark:border-white/15">
                       Matched {movementNo}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <h4 className="text-[14px] font-bold text-slate-900 truncate">
+                      <h4 className="text-[14px] font-bold text-slate-900 dark:text-zinc-100 truncate">
                         {autoSelectedQuotation.forwarderName}
                       </h4>
-                      <div className="text-[11.5px] text-slate-600 flex items-center gap-2 mt-0.5 font-medium flex-wrap">
+                      <div className="text-[11.5px] text-slate-600 dark:text-zinc-400 flex items-center gap-2 mt-0.5 font-medium flex-wrap">
                         <span>
                           {autoSelectedQuotation.offerData?.carrier || "Direct Carrier Line"}
                         </span>
@@ -594,18 +599,18 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                       {autoSelectedQuotation.offerData?.ratePerContainer ||
                       autoSelectedQuotation.ratePerContainer ? (
                         <div>
-                          <div className="text-base font-extrabold text-slate-900 font-mono leading-tight">
+                          <div className="text-base font-extrabold text-slate-900 dark:text-zinc-100 font-mono leading-tight">
                             $
                             {(
                               autoSelectedQuotation.offerData?.ratePerContainer ||
                               autoSelectedQuotation.ratePerContainer ||
                               0
                             ).toLocaleString()}
-                            <span className="text-[10.5px] font-normal text-slate-500 font-sans ml-1">
+                            <span className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 font-sans ml-1">
                               /cntr
                             </span>
                           </div>
-                          <div className="text-[10.5px] font-semibold text-[#0FA3B1] font-mono mt-0.5">
+                          <div className="text-[10.5px] font-semibold text-slate-900 dark:text-zinc-300 font-mono mt-0.5">
                             Total: $
                             {(
                               autoSelectedQuotation.offerData?.totalFreight ||
@@ -616,21 +621,21 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs font-medium text-slate-500">Awaiting Offer</span>
+                        <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Awaiting Offer</span>
                       )}
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-[#0FA3B1]/20 flex items-center justify-between gap-2">
-                    <p className="text-[11px] text-slate-600 font-medium leading-tight">
+                  <div className="pt-2 border-t border-slate-900/15 dark:border-white/10 flex items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium leading-tight">
                       System automatically selected this quotation matching Movement{" "}
-                      <strong className="text-slate-800 font-mono">{movementNo}</strong>.
+                      <strong className="text-slate-800 dark:text-zinc-200 font-mono">{movementNo}</strong>.
                     </p>
                     <Button
                       type="button"
                       size="sm"
                       onClick={() => handleAwardClick(autoSelectedQuotation)}
-                      className="bg-[#0FA3B1] hover:bg-[#0D919E] text-white text-xs font-bold px-3 py-1 rounded-lg h-7 gap-1 shadow-2xs shrink-0 cursor-pointer"
+                      className="bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 text-white text-xs font-bold px-3 py-1 rounded-lg h-7 gap-1 shadow-2xs shrink-0 cursor-pointer"
                     >
                       <Trophy className="size-3" />
                       <span>Award Auto-Selected Carrier</span>
@@ -642,15 +647,15 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
               {/* List of Forwarder Quotation Cards */}
               <div className="space-y-3">
                 {displayRequests.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-6 text-center space-y-3.5 my-1 shadow-2xs">
-                    <div className="size-11 rounded-2xl bg-[#0FA3B1]/10 text-[#0FA3B1] mx-auto grid place-items-center">
+                  <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/15 bg-white dark:bg-[#111318] p-6 text-center space-y-3.5 my-1 shadow-2xs">
+                    <div className="size-11 rounded-2xl bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-200 mx-auto grid place-items-center">
                       <Mail className="size-5" />
                     </div>
                     <div className="space-y-1">
-                      <h4 className="text-[13.5px] font-bold text-slate-800">
+                      <h4 className="text-[13.5px] font-bold text-slate-800 dark:text-zinc-100">
                         No Forwarder Request Emails Dispatched Yet
                       </h4>
-                      <p className="text-[11.5px] text-slate-500 max-w-sm mx-auto leading-relaxed">
+                      <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 max-w-sm mx-auto leading-relaxed">
                         Quotation request emails have not been sent to freight forwarders for{" "}
                         {movementNo}. Only forwarders to whom request emails are dispatched will
                         appear here.
@@ -664,7 +669,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                             onClose();
                             onRequestMoreQuotes(booking);
                           }}
-                          className="bg-[#0FA3B1] text-white hover:bg-[#0D919E] text-xs font-semibold px-4 py-2 rounded-xl shadow-xs gap-1.5 cursor-pointer h-8"
+                          className="bg-slate-950 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 text-xs font-semibold px-4 py-2 rounded-xl shadow-xs gap-1.5 cursor-pointer h-8"
                         >
                           <Send className="size-3.5" />
                           Send Quote Request Emails
@@ -719,47 +724,47 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                       <div
                         key={fwdReq.id}
                         className={cn(
-                          "rounded-xl border p-3.5 transition-all duration-150 bg-white shadow-2xs hover:shadow-sm space-y-3",
+                          "rounded-xl border p-3.5 transition-all duration-150 bg-white dark:bg-[#111318] shadow-2xs hover:shadow-sm space-y-3",
                           isConfirmed
-                            ? "border-emerald-300 ring-1 ring-emerald-500/20 bg-emerald-50/15"
+                            ? "border-emerald-300 dark:border-emerald-500/40 ring-1 ring-emerald-500/20 bg-emerald-50/15 dark:bg-emerald-500/5"
                             : isAwarded
-                              ? "border-cyan-300 ring-1 ring-cyan-500/20 bg-cyan-50/15"
+                              ? "border-slate-300 dark:border-white/25 ring-1 ring-slate-900/15 dark:ring-white/15 bg-slate-100/40 dark:bg-white/[0.04]"
                               : isAutoSelected
-                                ? "border-2 border-[#0FA3B1] ring-2 ring-[#0FA3B1]/25 bg-teal-50/20"
+                                ? "border-2 border-slate-900 dark:border-white/50 ring-2 ring-slate-900/20 dark:ring-white/15 bg-slate-100/50 dark:bg-white/[0.05]"
                                 : isBestOffer
-                                  ? "border-[#0FA3B1] ring-1 ring-[#0FA3B1]/20"
+                                  ? "border-slate-900 dark:border-white/40 ring-1 ring-slate-900/15 dark:ring-white/10"
                                   : isNeedsReview
-                                    ? "border-amber-300 bg-amber-50/15"
+                                    ? "border-amber-300 dark:border-amber-500/40 bg-amber-50/15 dark:bg-amber-500/5"
                                     : isNotAvailable
-                                      ? "border-rose-200 bg-rose-50/10 opacity-75"
-                                      : "border-slate-200/90 hover:border-slate-300",
+                                      ? "border-rose-200 dark:border-rose-500/30 bg-rose-50/10 dark:bg-rose-500/5 opacity-75"
+                                      : "border-slate-200/90 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20",
                         )}
                       >
                         {/* 1. Header: Forwarder, Carrier, Best Rate Pill & Status Badge */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="size-9 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-700 font-bold text-xs grid place-items-center shrink-0 shadow-2xs">
+                            <div className="size-9 rounded-xl bg-slate-100 dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 font-bold text-xs grid place-items-center shrink-0 shadow-2xs">
                               {getForwarderInitials(fwdReq.forwarderName)}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-[14px] text-slate-900 truncate">
+                                <span className="font-bold text-[14px] text-slate-900 dark:text-zinc-100 truncate">
                                   {fwdReq.forwarderName}
                                 </span>
                                 {isAutoSelected && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#0FA3B1]/10 text-[#0FA3B1] border border-[#0FA3B1]/30 px-1.5 py-0.2 text-[10px] font-bold shrink-0">
-                                    <Sparkles className="size-2.5 text-[#0FA3B1]" />
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-100 border border-slate-900/25 dark:border-white/20 px-1.5 py-0.2 text-[10px] font-bold shrink-0">
+                                    <Sparkles className="size-2.5 text-slate-900 dark:text-zinc-200" />
                                     Auto-Selected
                                   </span>
                                 )}
                                 {isBestOffer && !isAutoSelected && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.2 text-[10px] font-bold shrink-0">
-                                    <Trophy className="size-2.5 text-emerald-600" />
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 px-1.5 py-0.2 text-[10px] font-bold shrink-0">
+                                    <Trophy className="size-2.5 text-emerald-600 dark:text-emerald-400" />
                                     Best Rate
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[11.5px] text-slate-500 truncate">{carrier}</div>
+                              <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 truncate">{carrier}</div>
                             </div>
                           </div>
 
@@ -776,13 +781,13 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                         {/* Review Alert Banner if needed */}
                         {fwdReq.offerData?.reviewReasons &&
                           fwdReq.offerData.reviewReasons.length > 0 && (
-                            <div className="rounded-lg bg-amber-50/90 border border-amber-200/90 p-2 text-[11px] text-amber-900 flex items-start gap-1.5">
-                              <AlertCircle className="size-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <div className="rounded-lg bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/90 dark:border-amber-500/30 p-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-1.5">
+                              <AlertCircle className="size-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                               <div className="min-w-0">
-                                <span className="font-bold text-amber-950 block">
+                                <span className="font-bold text-amber-950 dark:text-amber-200 block">
                                   Requires Operator Review
                                 </span>
-                                <span className="text-amber-800 line-clamp-1">
+                                <span className="text-amber-800 dark:text-amber-300/90 line-clamp-1">
                                   {fwdReq.offerData.reviewReasons[0]}
                                 </span>
                               </div>
@@ -792,8 +797,8 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                         {/* Multi-Container Options if detected */}
                         {fwdReq.offerData?.containerRates &&
                           Object.keys(fwdReq.offerData.containerRates).length > 1 && (
-                            <div className="flex items-center gap-1.5 text-[10.5px] text-slate-600 bg-slate-50 border border-slate-200/70 rounded-md px-2 py-1 font-mono">
-                              <Layers className="size-3 text-[#0FA3B1]" />
+                            <div className="flex items-center gap-1.5 text-[10.5px] text-slate-600 dark:text-zinc-300 bg-slate-50 dark:bg-[#161922] border border-slate-200/70 dark:border-white/10 rounded-md px-2 py-1 font-mono">
+                              <Layers className="size-3 text-slate-900 dark:text-zinc-300" />
                               <span className="truncate">
                                 Options:{" "}
                                 {Object.entries(fwdReq.offerData.containerRates)
@@ -804,26 +809,26 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                           )}
 
                         {/* 2. Middle Row: Pricing & Schedule Details */}
-                        <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-slate-100 text-xs">
+                        <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-slate-100 dark:border-white/10 text-xs">
                           {/* Pricing */}
                           <div>
                             {hasOffer && rate ? (
                               <div>
-                                <div className="text-[16px] font-bold text-slate-900 font-mono tracking-tight leading-tight">
+                                <div className="text-[16px] font-bold text-slate-900 dark:text-zinc-100 font-mono tracking-tight leading-tight">
                                   ${rate.toLocaleString()}{" "}
-                                  <span className="text-[11px] font-normal text-slate-500 font-sans">
+                                  <span className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 font-sans">
                                     / cntr
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 font-medium">
                                   Total:{" "}
-                                  <strong className="text-slate-800 font-mono">
+                                  <strong className="text-slate-800 dark:text-zinc-200 font-mono">
                                     ${totalFreight?.toLocaleString()} {currency}
                                   </strong>
                                 </div>
                               </div>
                             ) : (
-                              <div className="text-slate-400">
+                              <div className="text-slate-400 dark:text-zinc-500">
                                 <span className="text-[12px] font-medium block">
                                   Awaiting Offer
                                 </span>
@@ -836,15 +841,15 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                           <div className="text-right space-y-0.5">
                             {hasOffer ? (
                               <>
-                                <div className="text-[11.5px] text-slate-700">
-                                  ETD: <strong className="text-slate-900">{etd}</strong>
+                                <div className="text-[11.5px] text-slate-700 dark:text-zinc-300">
+                                  ETD: <strong className="text-slate-900 dark:text-zinc-100">{etd}</strong>
                                 </div>
-                                <div className="text-[11px] text-slate-500 font-medium">
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
                                   {transitDays}d transit · {freeDays}d free
                                 </div>
                               </>
                             ) : (
-                              <div className="text-[11px] text-slate-400 italic">
+                              <div className="text-[11px] text-slate-400 dark:text-zinc-500 italic">
                                 Schedule pending
                               </div>
                             )}
@@ -852,13 +857,13 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                         </div>
 
                         {/* 3. Action Toolbar */}
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 relative">
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/10 relative">
                           {/* Auxiliary inspection icon buttons */}
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => setInspectingQuotationTarget(fwdReq)}
-                              className="size-7.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-[#0FA3B1] hover:border-[#0FA3B1] hover:bg-slate-50 grid place-items-center transition-all cursor-pointer shadow-2xs"
+                              className="size-7.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:border-slate-900 dark:hover:border-white/30 hover:bg-slate-50 dark:hover:bg-white/[0.08] grid place-items-center transition-all cursor-pointer shadow-2xs"
                               title="Inspect quotation breakdown"
                             >
                               <FileSearch className="size-3.5" />
@@ -866,7 +871,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                             <button
                               type="button"
                               onClick={() => setEditQuotationTarget(fwdReq)}
-                              className="size-7.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300 hover:bg-slate-50 grid place-items-center transition-all cursor-pointer shadow-2xs"
+                              className="size-7.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-white/30 hover:bg-slate-50 dark:hover:bg-white/[0.08] grid place-items-center transition-all cursor-pointer shadow-2xs"
                               title="Edit quotation"
                             >
                               <FileEdit className="size-3.5" />
@@ -874,7 +879,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                             <button
                               type="button"
                               onClick={() => handleViewEmail(fwdReq)}
-                              className="size-7.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300 hover:bg-slate-50 grid place-items-center transition-all cursor-pointer shadow-2xs"
+                              className="size-7.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-white/30 hover:bg-slate-50 dark:hover:bg-white/[0.08] grid place-items-center transition-all cursor-pointer shadow-2xs"
                               title="View original email"
                             >
                               <Mail className="size-3.5" />
@@ -884,11 +889,11 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                           {/* Primary Award CTA or Status Pill */}
                           <div>
                             {isConfirmingThis ? (
-                              <div className="absolute right-0 bottom-full mb-1 z-20 bg-white border border-slate-300 rounded-xl p-3 shadow-xl w-60 text-left animate-in fade-in zoom-in-95 duration-150">
-                                <div className="text-xs font-bold text-slate-900">
+                              <div className="absolute right-0 bottom-full mb-1 z-20 bg-white dark:bg-[#14171F] border border-slate-300 dark:border-white/15 rounded-xl p-3 shadow-xl w-60 text-left animate-in fade-in zoom-in-95 duration-150">
+                                <div className="text-xs font-bold text-slate-900 dark:text-zinc-100">
                                   Award {fwdReq.forwarderName}?
                                 </div>
-                                <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                                <p className="text-[10.5px] text-slate-600 dark:text-zinc-400 mt-0.5 leading-snug">
                                   Sets movement to Pending Confirmation.
                                 </p>
                                 <div className="flex items-center justify-end gap-1.5 mt-2.5">
@@ -896,7 +901,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                                     type="button"
                                     onClick={() => setConfirmingInlineId(null)}
                                     disabled={isAwarding === fwdReq.id}
-                                    className="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium px-2 py-1 rounded-lg transition-colors cursor-pointer"
+                                    className="border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-slate-700 dark:text-zinc-200 text-[11px] font-medium px-2 py-1 rounded-lg transition-colors cursor-pointer"
                                   >
                                     Cancel
                                   </button>
@@ -904,41 +909,41 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                                     type="button"
                                     onClick={() => handleConfirmAward(fwdReq.id)}
                                     disabled={isAwarding === fwdReq.id}
-                                    className="bg-[#0FA3B1] hover:bg-[#0D919E] text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
+                                    className="bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
                                   >
                                     {isAwarding === fwdReq.id ? "Awarding..." : "Confirm"}
                                   </button>
                                 </div>
                               </div>
                             ) : isConfirmed ? (
-                              <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 rounded-lg px-2.5 py-1">
-                                <CheckCheck className="size-3.5 text-emerald-600" />
+                              <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 rounded-lg px-2.5 py-1">
+                                <CheckCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                                 Space Confirmed
                               </span>
                             ) : isAwarded ? (
-                              <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-cyan-900 bg-cyan-50 border border-cyan-300 rounded-lg px-2.5 py-1">
-                                <Trophy className="size-3.5 text-cyan-600" />
+                              <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-slate-900 dark:text-zinc-100 bg-slate-100 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-lg px-2.5 py-1">
+                                <Trophy className="size-3.5 text-slate-900 dark:text-zinc-100" />
                                 Awarded
                               </span>
                             ) : isNeedsReview ? (
                               <button
                                 type="button"
                                 onClick={() => setEditQuotationTarget(fwdReq)}
-                                className="border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 rounded-lg px-2.5 py-1 font-bold text-[11.5px] flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                                className="border border-amber-300 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 rounded-lg px-2.5 py-1 font-bold text-[11.5px] flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
                               >
-                                <AlertCircle className="size-3 text-amber-600" />
+                                <AlertCircle className="size-3 text-amber-600 dark:text-amber-400" />
                                 <span>Review Quote</span>
                               </button>
                             ) : isNotAvailable ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 font-semibold">
-                                <XCircle className="size-3 text-rose-600" />
+                              <span className="inline-flex items-center gap-1 text-[11px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-lg px-2 py-1 font-semibold">
+                                <XCircle className="size-3 text-rose-600 dark:text-rose-400" />
                                 Unavailable
                               </span>
                             ) : isNotAwarded ? (
                               <button
                                 type="button"
                                 onClick={() => handleAwardClick(fwdReq)}
-                                className="border border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300 bg-white rounded-lg px-2.5 py-1 font-semibold text-[11.5px] flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                                className="border border-slate-200 dark:border-white/15 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-white/30 bg-white dark:bg-[#161922] rounded-lg px-2.5 py-1 font-semibold text-[11.5px] flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
                               >
                                 <span>Re-award</span>
                               </button>
@@ -947,16 +952,16 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                                 type="button"
                                 onClick={() => handleAwardClick(fwdReq)}
                                 className={cn(
-                                  "group border border-[#0FA3B1] bg-[#0FA3B1] text-white hover:bg-[#0D919E] rounded-lg px-3 py-1 font-bold text-[11.5px] flex items-center gap-1 transition-all cursor-pointer shadow-xs active:scale-[0.98]",
+                                  "group border border-slate-900 dark:border-white bg-slate-950 dark:bg-white text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 rounded-lg px-3 py-1 font-bold text-[11.5px] flex items-center gap-1 transition-all cursor-pointer shadow-xs active:scale-[0.98]",
                                   clickingAwardId === fwdReq.id && "scale-95",
                                 )}
                               >
-                                <Trophy className="size-3 text-white transition-transform group-hover:scale-110" />
+                                <Trophy className="size-3 transition-transform group-hover:scale-110" />
                                 <span>Award Carrier</span>
                               </button>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
-                                <Clock className="size-3 text-slate-400" />
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500 bg-slate-50 dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2 py-1">
+                                <Clock className="size-3 text-slate-400 dark:text-zinc-500" />
                                 Awaiting
                               </span>
                             )}
@@ -971,7 +976,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
           </div>
 
           {/* Modal Footer Actions */}
-          <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between gap-2 bg-white shrink-0">
+          <div className="px-5 py-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between gap-2 bg-white dark:bg-[#111318] shrink-0">
             <div>
               {onRequestMoreQuotes && (
                 <Button
@@ -982,9 +987,9 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                     onClose();
                     onRequestMoreQuotes(booking);
                   }}
-                  className="rounded-xl border-slate-300 text-slate-800 hover:bg-slate-50 font-semibold text-xs gap-1.5 cursor-pointer h-8 px-3"
+                  className="rounded-xl border-slate-300 dark:border-white/15 dark:bg-[#161922] text-slate-800 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.08] font-semibold text-xs gap-1.5 cursor-pointer h-8 px-3"
                 >
-                  <Plus className="size-3.5 text-[#0FA3B1]" />
+                  <Plus className="size-3.5 text-slate-900 dark:text-zinc-200" />
                   <span>Request More Quotes</span>
                 </Button>
               )}
@@ -995,7 +1000,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
               variant="outline"
               size="sm"
               onClick={onClose}
-              className="rounded-xl border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold text-xs px-4 cursor-pointer h-8"
+              className="rounded-xl border-slate-300 dark:border-white/15 dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.08] font-semibold text-xs px-4 cursor-pointer h-8"
             >
               Close
             </Button>
@@ -1018,19 +1023,19 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
           open={Boolean(inspectingQuotationTarget)}
           onOpenChange={() => setInspectingQuotationTarget(null)}
         >
-          <DialogContent className="w-full sm:max-w-[620px] p-0 overflow-hidden sm:rounded-2xl bg-white text-slate-900 max-h-[92vh] flex flex-col antialiased shadow-2xl">
-            <div className="bg-white text-slate-900 px-6 py-4.5 border-b border-slate-100 flex items-center justify-between">
+          <DialogContent className="w-full sm:max-w-[620px] p-0 overflow-hidden sm:rounded-2xl bg-white dark:bg-[#111318] dark:border-white/10 text-slate-900 dark:text-zinc-100 max-h-[92vh] flex flex-col antialiased shadow-2xl">
+            <div className="bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100 px-6 py-4.5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="size-9 rounded-xl bg-[#0FA3B1]/10 text-[#0FA3B1] grid place-items-center">
+                <div className="size-9 rounded-xl bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-100 grid place-items-center">
                   <FileSearch className="size-4.5" />
                 </div>
                 <div>
-                  <DialogTitle className="text-base font-bold text-slate-900 tracking-tight">
+                  <DialogTitle className="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
                     Quotation Information Extraction Breakdown
                   </DialogTitle>
-                  <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                  <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                     {inspectingQuotationTarget.forwarderName} · Movement{" "}
-                    <strong>{inspectingQuotationTarget.movementNumber || movementNo}</strong>
+                    <strong className="dark:text-zinc-200">{inspectingQuotationTarget.movementNumber || movementNo}</strong>
                   </DialogDescription>
                 </div>
               </div>
@@ -1041,13 +1046,13 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                     "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border",
                     (inspectingQuotationTarget.offerData?.confidenceScore ??
                       (inspectingQuotationTarget.offerData?.ratePerContainer ? 0.95 : 0.7)) >= 0.85
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30"
                       : (inspectingQuotationTarget.offerData?.confidenceScore ?? 0.7) >= 0.6
-                        ? "bg-amber-50 text-amber-800 border-amber-200"
-                        : "bg-rose-50 text-rose-800 border-rose-200",
+                        ? "bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30"
+                        : "bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-500/30",
                   )}
                 >
-                  <Sparkles className="size-3 text-emerald-600" />
+                  <Sparkles className="size-3 text-emerald-600 dark:text-emerald-400" />
                   {inspectingQuotationTarget.offerData?.confidenceScore !== undefined
                     ? `${Math.round(inspectingQuotationTarget.offerData.confidenceScore * 100)}% Confidence`
                     : inspectingQuotationTarget.offerData?.ratePerContainer
@@ -1057,20 +1062,20 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                 <button
                   type="button"
                   onClick={() => setInspectingQuotationTarget(null)}
-                  className="size-7 rounded-full grid place-items-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="size-7 rounded-full grid place-items-center text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                 >
                   <X className="size-4" />
                 </button>
               </div>
             </div>
 
-            <div className="p-6 space-y-4 overflow-y-auto text-xs">
+            <div className="p-6 space-y-4 overflow-y-auto text-xs dark:bg-[#0D1017]">
               {/* Review Reasons Alert Banner if needed */}
               {inspectingQuotationTarget.offerData?.reviewReasons &&
                 inspectingQuotationTarget.offerData.reviewReasons.length > 0 && (
-                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-1.5 text-amber-950">
-                    <div className="flex items-center gap-2 font-bold text-xs text-amber-900">
-                      <AlertCircle className="size-4 text-amber-600 shrink-0" />
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5 space-y-1.5 text-amber-950 dark:text-amber-200">
+                    <div className="flex items-center gap-2 font-bold text-xs text-amber-900 dark:text-amber-300">
+                      <AlertCircle className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span>
                         Operator Review Required (
                         {inspectingQuotationTarget.offerData.reviewReasons.length}{" "}
@@ -1080,7 +1085,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                         )
                       </span>
                     </div>
-                    <ul className="list-disc pl-5 space-y-1 text-[11px] text-amber-800">
+                    <ul className="list-disc pl-5 space-y-1 text-[11px] text-amber-800 dark:text-amber-200/90">
                       {inspectingQuotationTarget.offerData.reviewReasons.map((r, i) => (
                         <li key={i}>{r}</li>
                       ))}
@@ -1091,9 +1096,9 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
               {/* Multi-container rate options banner if present */}
               {inspectingQuotationTarget.offerData?.containerRates &&
                 Object.keys(inspectingQuotationTarget.offerData.containerRates).length > 1 && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                      <Layers className="size-3.5 text-[#0FA3B1]" />
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#111318] p-2.5 flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <Layers className="size-3.5 text-slate-900 dark:text-zinc-200" />
                       Multi-Container Rates Detected:
                     </span>
                     <div className="flex items-center gap-2">
@@ -1101,7 +1106,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                         ([k, v]) => (
                           <span
                             key={k}
-                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-800 font-mono font-bold text-[11px]"
+                            className="px-2 py-0.5 rounded-md bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 text-slate-800 dark:text-zinc-200 font-mono font-bold text-[11px]"
                           >
                             {k}: ${v.toLocaleString()}
                           </span>
@@ -1111,9 +1116,9 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                   </div>
                 )}
 
-              <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 flex items-start justify-between gap-3 text-sky-950">
+              <div className="rounded-xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/70 dark:bg-sky-500/10 p-3 flex items-start justify-between gap-3 text-sky-950 dark:text-sky-200">
                 <div className="flex items-start gap-2.5">
-                  <Info className="size-4 text-sky-600 shrink-0 mt-0.5" />
+                  <Info className="size-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
                   <div className="text-[11.5px] leading-relaxed">
                     <strong>Deterministic Rule Engine:</strong> Extracted directly without AI or LLM
                     guesswork. Missing fields remain strictly <strong>NULL / Not Provided</strong>.
@@ -1125,8 +1130,8 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                   className={cn(
                     "shrink-0 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition-all cursor-pointer shadow-2xs",
                     showTraceabilityEvidence
-                      ? "bg-[#0FA3B1] text-white border-[#0FA3B1]"
-                      : "bg-white text-[#0FA3B1] border-[#0FA3B1]/40 hover:bg-[#0FA3B1]/10",
+                      ? "bg-slate-950 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white"
+                      : "bg-white dark:bg-[#161922] text-slate-900 dark:text-zinc-100 border-slate-900/35 dark:border-white/20 hover:bg-slate-900/10 dark:hover:bg-white/10",
                   )}
                 >
                   <FileSearch className="size-3.5" />
@@ -1352,14 +1357,14 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                       className={cn(
                         "rounded-xl border p-2.5 transition-colors",
                         trace?.validationStatus === "CONFLICT"
-                          ? "border-rose-300 bg-rose-50/40"
+                          ? "border-rose-300 dark:border-rose-500/40 bg-rose-50/40 dark:bg-rose-500/10"
                           : trace?.validationStatus === "SUSPICIOUS"
-                            ? "border-amber-300 bg-amber-50/40"
-                            : "border-slate-200/80 bg-slate-50/60",
+                            ? "border-amber-300 dark:border-amber-500/40 bg-amber-50/40 dark:bg-amber-500/10"
+                            : "border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-[#111318]",
                       )}
                     >
                       <div className="flex items-center justify-between mb-0.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block">
                           {item.label}
                         </span>
                         {trace?.validationStatus && (
@@ -1367,12 +1372,12 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                             className={cn(
                               "text-[9px] font-bold px-1.5 py-0.2 rounded font-mono",
                               trace.validationStatus === "VALID"
-                                ? "text-emerald-700 bg-emerald-50 border border-emerald-200"
+                                ? "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30"
                                 : trace.validationStatus === "CONFLICT"
-                                  ? "text-rose-700 bg-rose-50 border border-rose-200"
+                                  ? "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30"
                                   : trace.validationStatus === "SUSPICIOUS"
-                                    ? "text-amber-700 bg-amber-50 border border-amber-200"
-                                    : "text-slate-500 bg-slate-100",
+                                    ? "text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30"
+                                    : "text-slate-500 dark:text-zinc-400 bg-slate-100 dark:bg-white/10",
                             )}
                           >
                             {trace.validationStatus}
@@ -1380,33 +1385,33 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                         )}
                       </div>
                       {item.value ? (
-                        <span className="text-[12px] font-semibold text-slate-900 break-words block">
+                        <span className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100 break-words block">
                           {item.value}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-zinc-500 bg-slate-100 dark:bg-[#161922] px-2 py-0.5 rounded-md">
                           Not Provided {item.explicitNote ? "(Not explicitly stated)" : ""}
                         </span>
                       )}
 
                       {/* Source Text Traceability Snippet */}
                       {showTraceabilityEvidence && trace && (
-                        <div className="mt-2 pt-1.5 border-t border-slate-200/70 space-y-1 text-[10.5px]">
+                        <div className="mt-2 pt-1.5 border-t border-slate-200/70 dark:border-white/10 space-y-1 text-[10.5px]">
                           {trace.sourceText && (
-                            <div className="text-slate-800 bg-white rounded p-1.5 font-mono text-[10px] break-all border border-slate-200/80 shadow-2xs">
-                              <span className="text-slate-400 font-sans select-none block mb-0.5">
+                            <div className="text-slate-800 dark:text-zinc-200 bg-white dark:bg-[#161922] rounded p-1.5 font-mono text-[10px] break-all border border-slate-200/80 dark:border-white/10 shadow-2xs">
+                              <span className="text-slate-400 dark:text-zinc-500 font-sans select-none block mb-0.5">
                                 Source Snippet:
                               </span>
                               "{trace.sourceText}"
                             </div>
                           )}
-                          <div className="flex items-center justify-between text-slate-500 text-[9.5px]">
+                          <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 text-[9.5px]">
                             <span>
                               {trace.lineNumber ? `Line ${trace.lineNumber}` : "Header / Thread"} ·{" "}
                               {trace.extractionMethod || "RULE_BASED"}
                             </span>
                             {trace.confidence && (
-                              <span className="font-semibold text-slate-700">
+                              <span className="font-semibold text-slate-700 dark:text-zinc-300">
                                 {trace.confidence} Confidence
                               </span>
                             )}
@@ -1419,7 +1424,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
               </div>
             </div>
 
-            <div className="bg-white border-t border-slate-100 px-6 py-3.5 flex items-center justify-between">
+            <div className="bg-white dark:bg-[#111318] border-t border-slate-100 dark:border-white/10 px-6 py-3.5 flex items-center justify-between">
               <Button
                 type="button"
                 variant="outline"
@@ -1429,7 +1434,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                   setInspectingQuotationTarget(null);
                   handleViewEmail(target);
                 }}
-                className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer text-xs gap-1.5"
+                className="rounded-xl border-slate-200 dark:border-white/15 dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.08] cursor-pointer text-xs gap-1.5"
               >
                 <Mail className="size-3.5" />
                 View Original Email
@@ -1444,7 +1449,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                     setInspectingQuotationTarget(null);
                     setEditQuotationTarget(target);
                   }}
-                  className="rounded-xl bg-[#0FA3B1] hover:bg-[#0D919E] text-white cursor-pointer text-xs gap-1.5"
+                  className="rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 text-white cursor-pointer text-xs gap-1.5"
                 >
                   <FileEdit className="size-3.5" />
                   Edit / Correct Values
@@ -1454,7 +1459,7 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
                   variant="outline"
                   size="sm"
                   onClick={() => setInspectingQuotationTarget(null)}
-                  className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer text-xs"
+                  className="rounded-xl border-slate-200 dark:border-white/15 dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.08] cursor-pointer text-xs"
                 >
                   Close
                 </Button>
@@ -1478,21 +1483,21 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
           open={Boolean(selectedEmailPreview)}
           onOpenChange={() => setSelectedEmailPreview(null)}
         >
-          <DialogContent className="w-full sm:max-w-[620px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-2xl bg-white text-slate-900 antialiased shadow-2xl">
+          <DialogContent className="w-full sm:max-w-[620px] max-h-[92vh] flex flex-col p-0 overflow-hidden sm:rounded-2xl bg-white dark:bg-[#111318] dark:border-white/10 text-slate-900 dark:text-zinc-100 antialiased shadow-2xl">
             {/* Header */}
-            <div className="bg-white text-slate-900 px-6 py-4.5 border-b border-slate-100">
+            <div className="bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100 px-6 py-4.5 border-b border-slate-100 dark:border-white/10">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="size-8 rounded-xl bg-[#0FA3B1]/10 text-[#0FA3B1] grid place-items-center">
+                  <div className="size-8 rounded-xl bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-100 grid place-items-center">
                     <Mail className="size-4" />
                   </div>
                   <div>
-                    <DialogTitle className="text-base font-bold text-slate-900 tracking-tight">
+                    <DialogTitle className="text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
                       Forwarder Email Thread & Quotation Record
                     </DialogTitle>
-                    <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                    <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                       From:{" "}
-                      <strong className="text-slate-900">
+                      <strong className="text-slate-900 dark:text-zinc-100">
                         {selectedEmailPreview.forwarderName}
                       </strong>{" "}
                       ({selectedEmailPreview.email})
@@ -1503,28 +1508,28 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
             </div>
 
             {/* Email Body & Details */}
-            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto text-xs">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2 text-slate-700">
+            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto text-xs dark:bg-[#0D1017]">
+              <div className="bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-white/10 rounded-2xl p-3.5 space-y-2 text-slate-700 dark:text-zinc-300">
                 <div className="flex items-start gap-2">
-                  <span className="font-semibold text-slate-500 w-24 shrink-0">Subject:</span>
-                  <span className="font-medium text-slate-900">{selectedEmailPreview.subject}</span>
+                  <span className="font-semibold text-slate-500 dark:text-zinc-400 w-24 shrink-0">Subject:</span>
+                  <span className="font-medium text-slate-900 dark:text-zinc-100">{selectedEmailPreview.subject}</span>
                 </div>
                 <div className="flex items-start gap-2">
-                  <span className="font-semibold text-slate-500 w-24 shrink-0">Sent At:</span>
+                  <span className="font-semibold text-slate-500 dark:text-zinc-400 w-24 shrink-0">Sent At:</span>
                   <span>{new Date(selectedEmailPreview.sentAt).toLocaleString()}</span>
                 </div>
                 {selectedEmailPreview.receivedAt && (
                   <div className="flex items-start gap-2">
-                    <span className="font-semibold text-slate-500 w-24 shrink-0">Received At:</span>
+                    <span className="font-semibold text-slate-500 dark:text-zinc-400 w-24 shrink-0">Received At:</span>
                     <span>{new Date(selectedEmailPreview.receivedAt).toLocaleString()}</span>
                   </div>
                 )}
                 {selectedEmailPreview.threadId && (
                   <div className="flex items-start gap-2">
-                    <span className="font-semibold text-slate-500 w-24 shrink-0">
+                    <span className="font-semibold text-slate-500 dark:text-zinc-400 w-24 shrink-0">
                       Gmail Thread:
                     </span>
-                    <span className="font-mono text-[11px] text-[#0FA3B1]">
+                    <span className="font-mono text-[11px] text-slate-900 dark:text-zinc-200">
                       {selectedEmailPreview.threadId}
                     </span>
                   </div>
@@ -1532,23 +1537,23 @@ export const GroupedQuotationModal = memo(function GroupedQuotationModal({
               </div>
 
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-2">
                   Parsed Email Body:
                 </span>
-                <div className="bg-slate-50 text-slate-800 rounded-2xl p-4 font-mono text-[12px] leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-200 shadow-xs">
+                <div className="bg-slate-50 dark:bg-[#161922] text-slate-800 dark:text-zinc-200 rounded-2xl p-4 font-mono text-[12px] leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-200 dark:border-white/10 shadow-xs">
                   {selectedEmailPreview.body}
                 </div>
               </div>
             </div>
 
             {/* Footer */}
-            <div className="bg-white border-t border-slate-100 px-6 py-3.5 flex justify-end">
+            <div className="bg-white dark:bg-[#111318] border-t border-slate-100 dark:border-white/10 px-6 py-3.5 flex justify-end">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setSelectedEmailPreview(null)}
-                className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="rounded-xl border-slate-200 dark:border-white/15 dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.08] cursor-pointer"
               >
                 Close Preview
               </Button>

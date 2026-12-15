@@ -34,11 +34,7 @@ export type RealtimeTable =
   | "booking_documents";
 
 export type RealtimeConnectionState =
-  | "SUBSCRIBED"
-  | "CONNECTING"
-  | "TIMED_OUT"
-  | "CLOSED"
-  | "CHANNEL_ERROR";
+  "SUBSCRIBED" | "CONNECTING" | "TIMED_OUT" | "CLOSED" | "CHANNEL_ERROR";
 
 // Deduplication sliding window to prevent duplicate handling of the same event
 const recentEventSignatures = new Map<string, number>();
@@ -88,6 +84,19 @@ export interface RealtimeSubscriptionOptions {
   organizationId?: string | null;
 }
 
+export interface RealtimeSubscriptionConfig<
+  T extends Record<string, unknown> = Record<string, unknown>,
+> {
+  table: RealtimeTable | string;
+  filter?: string;
+  enabled?: boolean;
+  organizationId?: string | null;
+  onChange?: (payload: RealtimePostgresChangesPayload<T>) => void;
+  onInsert?: (payload: RealtimePostgresChangesPayload<T>) => void;
+  onUpdate?: (payload: RealtimePostgresChangesPayload<T>) => void;
+  onDelete?: (payload: RealtimePostgresChangesPayload<T>) => void;
+}
+
 type ListenerFn = (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => void;
 
 /**
@@ -109,6 +118,7 @@ class GlobalRealtimeHub {
   constructor() {
     if (typeof window !== "undefined") {
       window.addEventListener("online", () => {
+        this.reconnectAttempts = 0;
         if (this.state !== "SUBSCRIBED" && this.channel) {
           try {
             void this.channel.subscribe();
@@ -191,8 +201,14 @@ class GlobalRealtimeHub {
 
   private scheduleReconnect() {
     if (this.reconnectTimer) return;
+    if (this.reconnectAttempts >= 8) {
+      console.warn(
+        `[GlobalRealtimeHub] Reached maximum reconnection attempts (8). Pausing until network or user trigger.`,
+      );
+      return;
+    }
     this.reconnectAttempts += 1;
-    const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 10000);
+    const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 15000);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.channel) {
@@ -344,26 +360,54 @@ const globalHub = new GlobalRealtimeHub();
  * Hook to subscribe to PostgreSQL table changes in Supabase in real-time.
  * Multiplexes subscriptions onto a SINGLE organization-scoped WebSocket channel.
  * Eliminates connection storms and duplicate subscriptions.
+ * Supports both positional parameters and declarative configuration objects.
  */
 export function useSupabaseRealtime<T extends Record<string, unknown> = Record<string, unknown>>(
-  table: RealtimeTable | string,
+  tableOrConfig: RealtimeTable | string | RealtimeSubscriptionConfig<T>,
   onChange?: (payload: RealtimePostgresChangesPayload<T>) => void,
   enabled = true,
   filterOrOptions?: string | RealtimeSubscriptionOptions,
 ) {
   const queryClient = useQueryClient();
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+
+  // Normalize parameters
+  const isObjectConfig = typeof tableOrConfig === "object" && tableOrConfig !== null;
+  const rawTable = isObjectConfig ? tableOrConfig.table : tableOrConfig;
+  const isEnabled = isObjectConfig ? (tableOrConfig.enabled ?? true) : enabled;
+  const filter = isObjectConfig
+    ? tableOrConfig.filter
+    : typeof filterOrOptions === "string"
+      ? filterOrOptions
+      : filterOrOptions?.filter;
+  const organizationId = isObjectConfig
+    ? tableOrConfig.organizationId
+    : typeof filterOrOptions === "object"
+      ? filterOrOptions?.organizationId
+      : null;
+
+  // Granular event callbacks
+  const callbacksRef = useRef<{
+    onChange?: (payload: RealtimePostgresChangesPayload<T>) => void;
+    onInsert?: (payload: RealtimePostgresChangesPayload<T>) => void;
+    onUpdate?: (payload: RealtimePostgresChangesPayload<T>) => void;
+    onDelete?: (payload: RealtimePostgresChangesPayload<T>) => void;
+  }>({});
+
+  callbacksRef.current = isObjectConfig
+    ? {
+        onChange: tableOrConfig.onChange,
+        onInsert: tableOrConfig.onInsert,
+        onUpdate: tableOrConfig.onUpdate,
+        onDelete: tableOrConfig.onDelete,
+      }
+    : { onChange };
 
   const [connectionStatus, setConnectionStatus] = useState<RealtimeConnectionState>(
     globalHub.state,
   );
 
-  const organizationId =
-    typeof filterOrOptions === "object" ? filterOrOptions?.organizationId : null;
-
   useEffect(() => {
-    if (!isSupabaseConfigured || !enabled) return;
+    if (!isSupabaseConfigured || !isEnabled || !rawTable) return;
 
     globalHub.setQueryClient(queryClient);
     if (organizationId) {
@@ -376,16 +420,37 @@ export function useSupabaseRealtime<T extends Record<string, unknown> = Record<s
       setConnectionStatus(st);
     });
 
-    const targetCanonical = resolveCanonicalTable(table);
+    const targetCanonical = resolveCanonicalTable(rawTable);
     const unregister = globalHub.registerListener(targetCanonical, (payload) => {
-      onChangeRef.current?.(payload as RealtimePostgresChangesPayload<T>);
+      // Apply column-level filter if specified (e.g. "booking_id=eq.123")
+      if (filter) {
+        const match = filter.match(/^([a-zA-Z0-9_]+)=eq\.(.+)$/);
+        if (match) {
+          const col = match[1];
+          const val = match[2];
+          const record = (payload.new || payload.old || {}) as Record<string, unknown>;
+          if (record && String(record[col] ?? "") !== val) {
+            return;
+          }
+        }
+      }
+
+      const typedPayload = payload as RealtimePostgresChangesPayload<T>;
+      callbacksRef.current.onChange?.(typedPayload);
+      if (payload.eventType === "INSERT") {
+        callbacksRef.current.onInsert?.(typedPayload);
+      } else if (payload.eventType === "UPDATE") {
+        callbacksRef.current.onUpdate?.(typedPayload);
+      } else if (payload.eventType === "DELETE") {
+        callbacksRef.current.onDelete?.(typedPayload);
+      }
     });
 
     return () => {
       unsubsState();
       unregister();
     };
-  }, [table, enabled, organizationId, queryClient]);
+  }, [rawTable, isEnabled, filter, organizationId, queryClient]);
 
   return { connectionStatus };
 }

@@ -66,7 +66,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
     }
     return (
       <div
-        className="flex min-h-screen w-full items-center justify-center bg-white"
+        className="flex min-h-screen w-full items-center justify-center bg-white dark:bg-[#090B0E]"
         aria-busy="true"
         aria-label="Checking authentication..."
       >
@@ -81,7 +81,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   if (!isAuthenticated && !isAuthRoute) {
     return (
       <div
-        className="flex min-h-screen w-full items-center justify-center bg-white"
+        className="flex min-h-screen w-full items-center justify-center bg-white dark:bg-[#090B0E]"
         aria-busy="true"
       >
         <div className="flex flex-col items-center gap-3">
@@ -95,7 +95,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   if (isAuthenticated && isAuthRoute) {
     return (
       <div
-        className="flex min-h-screen w-full items-center justify-center bg-white"
+        className="flex min-h-screen w-full items-center justify-center bg-white dark:bg-[#090B0E]"
         aria-busy="true"
       >
         <div className="flex flex-col items-center gap-3">

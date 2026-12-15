@@ -1,4 +1,4 @@
-import { Menu, Plus } from "lucide-react";
+import { Menu, Plus, Send } from "lucide-react";
 
 interface ForwardersHeaderProps {
   onOpenMobileMenu?: () => void;
@@ -9,40 +9,43 @@ export function ForwardersHeader({ onOpenMobileMenu, onAddForwarder }: Forwarder
   return (
     <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
       {/* Left side: Eyebrow + Large Title + Subtitle */}
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-3.5">
         {onOpenMobileMenu && (
           <button
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="Toggle navigation menu"
-            className="mt-1 grid size-11 shrink-0 place-items-center rounded-[14px] border border-slate-200/80 bg-white/80 text-black shadow-2xs backdrop-blur-md transition-all hover:bg-white lg:hidden"
+            className="mt-1 grid size-10 shrink-0 place-items-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-800 dark:text-zinc-200 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] lg:hidden"
           >
             <Menu className="size-5" />
           </button>
         )}
 
         <div className="space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#6A80A9]">
-            DIRECTORY
-          </p>
-          <h1 className="text-[32px] font-semibold tracking-[-0.03em] text-[#000000] sm:text-[38px] lg:text-[40px] leading-tight">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-900 dark:text-zinc-200">
+              <Send className="size-3" />
+              Directory
+            </span>
+          </div>
+          <h1 className="text-[28px] sm:text-[34px] font-bold tracking-tight text-slate-950 dark:text-zinc-100 leading-tight">
             Forwarders
           </h1>
-          <p className="max-w-2xl text-[14px] text-slate-500 leading-relaxed">
-            Manage booking agents, contacts and communication details.
+          <p className="max-w-2xl text-[13.5px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+            Manage booking agents, contracted shipping lines, and communication details.
           </p>
         </div>
       </div>
 
-      {/* Right side: Black Premium + Add Forwarder Button */}
-      <div className="flex items-center gap-3">
+      {/* Right side: Black Minimal Add Forwarder Button */}
+      <div className="flex items-center gap-2.5 shrink-0">
         <button
           type="button"
           onClick={onAddForwarder}
-          className="group relative flex h-[50px] items-center gap-2.5 rounded-[14px] bg-[#000000] px-6 text-[14px] font-medium text-[#FFFFFF] shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:shadow-[0_16px_36px_rgba(0,0,0,0.26)] active:translate-y-0 active:scale-[0.99]"
+          className="group inline-flex h-10 items-center gap-2 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 px-4.5 text-[13px] font-semibold text-white transition-colors active:scale-[0.99] cursor-pointer"
         >
           <Plus className="size-4 transition-transform duration-200 group-hover:rotate-90" />
-          <span>+ Add Forwarder</span>
+          <span>Add Forwarder</span>
         </button>
       </div>
     </header>

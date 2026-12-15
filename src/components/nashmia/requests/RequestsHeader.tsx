@@ -1,15 +1,6 @@
 import { memo } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  ClipboardList,
-  Plus,
-  RefreshCw,
-  Download,
-  Menu,
-  Sparkles,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { Plus, RefreshCw, Download, Menu, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface RequestsHeaderProps {
@@ -32,8 +23,8 @@ export const RequestsHeader = memo(function RequestsHeader({
   pendingCount,
 }: RequestsHeaderProps) {
   return (
-    <header className="flex flex-col gap-4 border-b border-slate-200/80 pb-5 sm:flex-row sm:items-center sm:justify-between">
-      {/* Title & Context */}
+    <header className="flex flex-col gap-4 border-b border-slate-200/70 dark:border-white/[0.08] pb-5 sm:flex-row sm:items-end sm:justify-between">
+      {/* Title & Minimal Context */}
       <div className="flex items-start gap-3">
         {onOpenMobileMenu && (
           <Button
@@ -41,52 +32,52 @@ export const RequestsHeader = memo(function RequestsHeader({
             variant="outline"
             size="icon"
             onClick={onOpenMobileMenu}
-            className="size-9 shrink-0 border-slate-200 text-slate-700 hover:bg-slate-50 lg:hidden"
+            className="size-9 shrink-0 border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] lg:hidden"
             aria-label="Open mobile navigation"
           >
-            <Menu className="size-5" />
+            <Menu className="size-4.5" />
           </Button>
         )}
 
-        <div className="flex items-center gap-3">
-          <div className="grid size-11 place-items-center rounded-2xl border border-[#0FA3B1]/25 bg-gradient-to-br from-[#E8F5F6] to-[#D4EFF2] text-[#0FA3B1] shadow-sm">
-            <ClipboardList className="size-5" />
-          </div>
-
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[22px] font-bold tracking-tight text-slate-900 sm:text-[24px]">
-                Booking Requests
-              </h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700">
-                <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-                Live Desk
-              </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-slate-950 dark:text-zinc-100">
+              Booking Requests
+            </h1>
+            <div className="flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+              <span>{totalRequests} total</span>
               {pendingCount > 0 && (
-                <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-bold text-amber-800">
-                  {pendingCount} Awaiting Review
-                </span>
+                <>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">
+                    ·
+                  </span>
+                  <span className="font-medium text-amber-700 dark:text-amber-300">
+                    {pendingCount} awaiting review
+                  </span>
+                </>
               )}
             </div>
-            <p className="mt-0.5 text-[13px] text-slate-500">
-              Review freight bookings, verify carrier rates, allocate equipment, and confirm export
-              schedules.
-            </p>
           </div>
+          <p className="mt-1 text-[13px] text-slate-500 dark:text-zinc-400">
+            Review shipment requests, compare forwarder quotes, and confirm bookings.
+          </p>
         </div>
       </div>
 
       {/* Action Controls */}
-      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+      <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0">
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="sm"
           onClick={onRefresh}
           disabled={isRefreshing}
-          className="h-9 gap-1.5 border-slate-200/90 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+          className="h-9 gap-1.5 px-3 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+          aria-label="Refresh booking requests"
         >
-          <RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin text-[#0FA3B1]" : ""}`} />
+          <RefreshCw
+            className={`size-3.5 ${isRefreshing ? "animate-spin text-slate-950 dark:text-white" : ""}`}
+          />
           <span className="hidden sm:inline">Refresh</span>
         </Button>
 
@@ -96,10 +87,10 @@ export const RequestsHeader = memo(function RequestsHeader({
             variant="outline"
             size="sm"
             onClick={onExportCsv}
-            className="h-9 gap-1.5 border-slate-200/90 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+            className="h-9 gap-1.5 px-3 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.05] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="size-3.5" />
-            <span className="hidden sm:inline">Export CSV</span>
+            <span className="hidden sm:inline">Export</span>
           </Button>
         )}
 
@@ -109,7 +100,7 @@ export const RequestsHeader = memo(function RequestsHeader({
             variant="outline"
             size="sm"
             onClick={onOpenMultiForwarderModal}
-            className="h-9 gap-1.5 border-[#0FA3B1]/30 bg-[#E8F5F6]/40 text-[#0FA3B1] hover:bg-[#E8F5F6] font-semibold"
+            className="h-9 gap-1.5 px-3.5 border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-800 dark:text-zinc-100 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.05] font-medium whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Users className="size-3.5" />
             <span>Request Quotes</span>
@@ -119,10 +110,10 @@ export const RequestsHeader = memo(function RequestsHeader({
         <Button
           asChild
           size="sm"
-          className="h-9 gap-1.5 bg-[#0FA3B1] px-4 font-semibold text-white shadow-sm hover:bg-[#0D919E] active:scale-[0.98]"
+          className="h-9 gap-1.5 bg-slate-950 dark:bg-white px-4 font-medium text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 active:scale-[0.98] whitespace-nowrap shrink-0"
         >
           <Link to="/new-booking">
-            <Plus className="size-4" />
+            <Plus className="size-3.5" />
             <span>New Booking</span>
           </Link>
         </Button>

@@ -1,4 +1,4 @@
-import { useState, useEffect, memo } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,12 +38,18 @@ interface EditQuotationModalProps {
   ) => Promise<void>;
 }
 
-export const EditQuotationModal = memo(function EditQuotationModal({
+export const EditQuotationModal = memo(function EditQuotationModal(props: EditQuotationModalProps) {
+  if (!props.isOpen || !props.forwarderRequest) return null;
+  return <EditQuotationModalInner {...props} />;
+});
+
+const EditQuotationModalInner = memo(function EditQuotationModalInner({
   isOpen,
   onClose,
   forwarderRequest,
   onSave,
 }: EditQuotationModalProps) {
+  const isSubmittingRef = useRef(false);
   const [ratePerContainer, setRatePerContainer] = useState<string>("");
   const [currency, setCurrency] = useState<string>("USD");
   const [carrier, setCarrier] = useState<string>("");
@@ -96,7 +102,7 @@ export const EditQuotationModal = memo(function EditQuotationModal({
     setEta(offer?.eta || forwarderRequest.eta || "");
     setTransitDays(offer?.transitDays ? String(offer.transitDays) : "24");
     setFreeDays(offer?.freeDays ? String(offer.freeDays) : "14");
-    setValidUntil(offer?.validUntil || offer?.validityDate || "30 Sep 2026");
+    setValidUntil(offer?.validUntil || offer?.validityDate || "");
     setNotes(offer?.notes || "");
     setVesselName(offer?.vesselName || forwarderRequest.vesselName || "");
     setVoyageNumber(offer?.voyageNumber || forwarderRequest.voyageNumber || "");
@@ -214,6 +220,8 @@ export const EditQuotationModal = memo(function EditQuotationModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const parsedRate = parseFloat(ratePerContainer);
@@ -282,41 +290,42 @@ export const EditQuotationModal = memo(function EditQuotationModal({
 
       onClose();
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
-      <DialogContent className="w-full sm:max-w-[650px] p-0 overflow-hidden sm:rounded-2xl bg-white max-h-[92vh] flex flex-col text-slate-900 antialiased shadow-2xl">
+      <DialogContent className="w-full sm:max-w-[650px] p-0 overflow-hidden sm:rounded-2xl bg-white dark:bg-[#111318] dark:border-white/10 max-h-[92vh] flex flex-col text-slate-900 dark:text-zinc-100 antialiased shadow-2xl">
         {/* Header */}
-        <div className="bg-white text-slate-900 px-6 py-4.5 border-b border-slate-200 relative">
+        <div className="bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100 px-6 py-4.5 border-b border-slate-200 dark:border-white/10 relative">
           <div className="flex items-center gap-3">
-            <div className="size-10 rounded-2xl bg-[#0FA3B1]/10 text-[#0FA3B1] grid place-items-center shadow-xs shrink-0">
+            <div className="size-10 rounded-2xl bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-zinc-100 grid place-items-center shadow-xs shrink-0">
               <FileEdit className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-[11px] font-bold text-slate-900 bg-slate-100 border border-slate-200 rounded-md px-1.5 py-0.5">
+                <span className="font-mono text-[11px] font-bold text-slate-900 dark:text-zinc-100 bg-slate-100 dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-md px-1.5 py-0.5">
                   {forwarderRequest.movementNumber || forwarderRequest.bookingReference}
                 </span>
-                <span className="text-xs text-slate-500 font-medium">Quotation Review & Edit</span>
+                <span className="text-xs text-slate-500 dark:text-zinc-400 font-medium">Quotation Review & Edit</span>
                 {isRuleParsed && (
-                  <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md px-1.5 py-0.2">
+                  <span className="text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 rounded-md px-1.5 py-0.2">
                     Source: Parsed from forwarder email • Parser: Rule-based
                   </span>
                 )}
               </div>
-              <DialogTitle className="text-lg font-bold text-slate-900 tracking-tight mt-0.5">
+              <DialogTitle className="text-lg font-bold text-slate-900 dark:text-zinc-100 tracking-tight mt-0.5">
                 {needsReview ? "Review Forwarder Quotation" : "Edit Forwarder Quotation"}
               </DialogTitle>
-              <DialogDescription className="text-xs text-slate-500 mt-0.5 font-normal truncate">
+              <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 font-normal truncate">
                 Forwarder:{" "}
-                <strong className="text-slate-900 font-semibold">
+                <strong className="text-slate-900 dark:text-zinc-100 font-semibold">
                   {forwarderRequest.forwarderName}
                 </strong>
                 {" • "}
-                <span className="text-slate-500">{forwarderRequest.forwarderEmail}</span>
+                <span className="text-slate-500 dark:text-zinc-400">{forwarderRequest.forwarderEmail}</span>
                 {forwarderRequest.origin && forwarderRequest.destination && (
                   <span>
                     {" • Route: "}
@@ -330,22 +339,22 @@ export const EditQuotationModal = memo(function EditQuotationModal({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4.5 text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4.5 text-xs dark:bg-[#0D1017]">
           {/* Review Warnings Alert (Displayed if rule-based anomalies detected) */}
           {needsReview && reviewReasons.length > 0 && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 space-y-2 text-amber-900">
-              <div className="flex items-center gap-2 font-bold text-xs text-amber-800">
-                <AlertTriangle className="size-4 text-amber-600 shrink-0" />
+            <div className="rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3.5 space-y-2 text-amber-900 dark:text-amber-200">
+              <div className="flex items-center gap-2 font-bold text-xs text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>Operator Attention Required (Rule Parser Anomalies)</span>
               </div>
-              <ul className="list-disc list-inside space-y-1 text-[11.5px] text-amber-800/90 pl-1">
+              <ul className="list-disc list-inside space-y-1 text-[11.5px] text-amber-800/90 dark:text-amber-200/90 pl-1">
                 {reviewReasons.map((reason, i) => (
                   <li key={i} className="leading-relaxed">
                     {reason}
                   </li>
                 ))}
               </ul>
-              <p className="text-[11px] text-amber-700 italic pt-0.5">
+              <p className="text-[11px] text-amber-700 dark:text-amber-300/90 italic pt-0.5">
                 Values flagged above have been set to blank or null. Please review and enter/confirm
                 the accurate values manually.
               </p>
@@ -353,9 +362,9 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           )}
 
           {/* Status Selection Row */}
-          <div className="space-y-1.5 rounded-2xl bg-slate-50 border border-slate-200 p-3.5">
+          <div className="space-y-1.5 rounded-2xl bg-slate-50 dark:bg-[#111318] border border-slate-200 dark:border-white/10 p-3.5">
             <div className="flex items-center justify-between mb-1.5">
-              <Label htmlFor="quotation-status" className="text-xs font-bold text-slate-800">
+              <Label htmlFor="quotation-status" className="text-xs font-bold text-slate-800 dark:text-zinc-200">
                 Quotation Status
               </Label>
               <QuotationStatusBadge status={status} size="xs" />
@@ -364,16 +373,16 @@ export const EditQuotationModal = memo(function EditQuotationModal({
               id="quotation-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as CanonicalQuotationStatus)}
-              className="w-full h-9 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0FA3B1]/30 focus:border-[#0FA3B1]"
+              className="w-full h-9 rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161922] px-3 text-xs font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-slate-900/25 dark:focus:ring-white/25 focus:border-slate-900 dark:focus:border-white/30"
             >
               {ALL_QUOTATION_STATUSES.map((st) => (
-                <option key={st} value={st}>
+                <option key={st} value={st} className="dark:bg-[#161922] dark:text-zinc-100">
                   {st} — {QUOTATION_STATUS_CONFIG[st].description.split(".")[0]}
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-              <Info className="size-3 text-[#0FA3B1] shrink-0" />
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 flex items-center gap-1">
+              <Info className="size-3 text-slate-900 dark:text-zinc-300 shrink-0" />
               <span>
                 {status === "OFFER_RECEIVED"
                   ? "Commercial rate received. Receiving a quotation does NOT automatically confirm the booking."
@@ -385,7 +394,7 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           {/* Commercials: Primary Rate & Currency */}
           <div className="grid grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="rate" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="rate" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Ocean Rate / Container
               </Label>
               <Input
@@ -398,20 +407,20 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                   setRatePerContainer(e.target.value);
                   if (!oceanFreight) setOceanFreight(e.target.value);
                 }}
-                className="h-9.5 font-bold text-slate-900 rounded-xl"
+                className="h-9.5 font-bold text-slate-900 dark:text-zinc-100 dark:bg-[#161922] dark:border-white/10 rounded-xl"
                 required
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="currency" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="currency" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Currency
               </Label>
               <Input
                 id="currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                className="h-9.5 font-mono rounded-xl font-bold"
+                className="h-9.5 font-mono rounded-xl font-bold dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="USD"
                 required
               />
@@ -419,14 +428,14 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           </div>
 
           {/* Itemized Charges Breakdown (Collapsible / Structured Table) */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#111318] p-3.5 space-y-3">
             <button
               type="button"
               onClick={() => setShowBreakdown((prev) => !prev)}
-              className="flex items-center justify-between w-full text-xs font-bold text-slate-800 hover:text-[#0FA3B1] transition-colors cursor-pointer"
+              className="flex items-center justify-between w-full text-xs font-bold text-slate-800 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2">
-                <Receipt className="size-4 text-[#0FA3B1]" />
+                <Receipt className="size-4 text-slate-900 dark:text-zinc-300" />
                 <span>Itemized Charge Breakdown & Totals</span>
               </div>
               {showBreakdown ? (
@@ -437,12 +446,12 @@ export const EditQuotationModal = memo(function EditQuotationModal({
             </button>
 
             {showBreakdown && (
-              <div className="space-y-3 pt-1 border-t border-slate-200/60 text-xs">
+              <div className="space-y-3 pt-1 border-t border-slate-200/60 dark:border-white/10 text-xs">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="space-y-1">
                     <Label
                       htmlFor="oceanFreight"
-                      className="text-[11px] text-slate-600 font-medium"
+                      className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium"
                     >
                       Ocean Freight
                     </Label>
@@ -453,11 +462,11 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={oceanFreight}
                       onChange={(e) => setOceanFreight(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="thc" className="text-[11px] text-slate-600 font-medium">
+                    <Label htmlFor="thc" className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
                       THC (Terminal)
                     </Label>
                     <Input
@@ -467,13 +476,13 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={thc}
                       onChange={(e) => setThc(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                   <div className="space-y-1">
                     <Label
                       htmlFor="originCharges"
-                      className="text-[11px] text-slate-600 font-medium"
+                      className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium"
                     >
                       Origin Charges
                     </Label>
@@ -484,11 +493,11 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={originCharges}
                       onChange={(e) => setOriginCharges(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="destCharges" className="text-[11px] text-slate-600 font-medium">
+                    <Label htmlFor="destCharges" className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
                       Dest. Charges
                     </Label>
                     <Input
@@ -498,14 +507,14 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={destinationCharges}
                       onChange={(e) => setDestinationCharges(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="space-y-1">
-                    <Label htmlFor="docCharges" className="text-[11px] text-slate-600 font-medium">
+                    <Label htmlFor="docCharges" className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
                       Documentation
                     </Label>
                     <Input
@@ -515,13 +524,13 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={documentationCharges}
                       onChange={(e) => setDocumentationCharges(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                   <div className="space-y-1">
                     <Label
                       htmlFor="customsCharges"
-                      className="text-[11px] text-slate-600 font-medium"
+                      className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium"
                     >
                       Customs / Clearance
                     </Label>
@@ -532,13 +541,13 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={customsCharges}
                       onChange={(e) => setCustomsCharges(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                   <div className="space-y-1">
                     <Label
                       htmlFor="truckingCharges"
-                      className="text-[11px] text-slate-600 font-medium"
+                      className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium"
                     >
                       Trucking / Haulage
                     </Label>
@@ -549,13 +558,13 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={truckingCharges}
                       onChange={(e) => setTruckingCharges(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                   <div className="space-y-1">
                     <Label
                       htmlFor="otherCharges"
-                      className="text-[11px] text-slate-600 font-medium"
+                      className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium"
                     >
                       Other Surcharges
                     </Label>
@@ -566,16 +575,16 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="0.00"
                       value={otherCharges}
                       onChange={(e) => setOtherCharges(e.target.value)}
-                      className="h-8.5 rounded-lg text-xs"
+                      className="h-8.5 rounded-lg text-xs dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                     />
                   </div>
                 </div>
 
                 {/* Totals Comparison Strip */}
-                <div className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between flex-wrap gap-2 text-[11.5px]">
+                <div className="bg-white dark:bg-[#161922] rounded-xl border border-slate-200 dark:border-white/10 p-2.5 flex items-center justify-between flex-wrap gap-2 text-[11.5px]">
                   <div>
-                    <span className="text-slate-500">Calculated Sum: </span>
-                    <strong className="font-mono text-slate-900 font-bold">
+                    <span className="text-slate-500 dark:text-zinc-400">Calculated Sum: </span>
+                    <strong className="font-mono text-slate-900 dark:text-zinc-100 font-bold">
                       {currency}{" "}
                       {calculatedSum.toLocaleString(undefined, {
                         minimumFractionDigits: 2,
@@ -584,7 +593,7 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                     </strong>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Label htmlFor="quotedTotal" className="text-slate-500 text-[11px]">
+                    <Label htmlFor="quotedTotal" className="text-slate-500 dark:text-zinc-400 text-[11px]">
                       Quoted Total:
                     </Label>
                     <Input
@@ -594,14 +603,14 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                       placeholder="Quoted Total"
                       value={quotedTotal}
                       onChange={(e) => setQuotedTotal(e.target.value)}
-                      className="h-7.5 w-28 text-xs font-mono font-bold text-slate-900 rounded-lg"
+                      className="h-7.5 w-28 text-xs font-mono font-bold text-slate-900 dark:text-zinc-100 dark:bg-[#111318] dark:border-white/10 rounded-lg"
                     />
                   </div>
                 </div>
 
                 {hasTotalDiscrepancy && (
-                  <div className="text-[11px] text-amber-700 bg-amber-50 rounded-lg p-2 border border-amber-200 flex items-center gap-1.5">
-                    <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+                  <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 rounded-lg p-2 border border-amber-200 dark:border-amber-500/30 flex items-center gap-1.5">
+                    <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                     <span>
                       Discrepancy detected: Explicit quoted total ({currency} {parsedQuotedTotal})
                       does not equal sum of itemized charges ({currency} {calculatedSum}).
@@ -615,27 +624,27 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           {/* Carrier & Equipment */}
           <div className="grid grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="carrier" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="carrier" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Carrying Line / Carrier
               </Label>
               <Input
                 id="carrier"
                 value={carrier}
                 onChange={(e) => setCarrier(e.target.value)}
-                className="h-9.5 font-medium rounded-xl"
+                className="h-9.5 font-medium rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="MSC / Maersk / CMA CGM"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="avail" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="avail" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Space Availability
               </Label>
               <Input
                 id="avail"
                 value={availability}
                 onChange={(e) => setAvailability(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="Available on first cut-off"
               />
             </div>
@@ -644,27 +653,27 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           {/* Vessel & Voyage */}
           <div className="grid grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="vessel" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="vessel" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Vessel Name
               </Label>
               <Input
                 id="vessel"
                 value={vesselName}
                 onChange={(e) => setVesselName(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="e.g., MSC PALOMA"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="voyage" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="voyage" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Voyage Number
               </Label>
               <Input
                 id="voyage"
                 value={voyageNumber}
                 onChange={(e) => setVoyageNumber(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="e.g., 264E"
               />
             </div>
@@ -673,20 +682,20 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           {/* Equipment Size & Quantity */}
           <div className="grid grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="containerType" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="containerType" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Container Type / Size
               </Label>
               <Input
                 id="containerType"
                 value={containerType}
                 onChange={(e) => setContainerType(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="40HC / 20FT"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="containerCount" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="containerCount" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Container Quantity
               </Label>
               <Input
@@ -695,7 +704,7 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 min="1"
                 value={containerCount}
                 onChange={(e) => setContainerCount(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
               />
             </div>
           </div>
@@ -703,7 +712,7 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           {/* Schedule: ETD, ETA, Transit, Free Days, Validity */}
           <div className="grid grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="etd" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="etd" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Proposed ETD / Sailing Date
               </Label>
               <Input
@@ -711,12 +720,12 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 type="date"
                 value={etd}
                 onChange={(e) => setEtd(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100 dark:[color-scheme:dark]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="eta" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="eta" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Estimated ETA / Arrival Date
               </Label>
               <Input
@@ -724,14 +733,14 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 type="date"
                 value={eta}
                 onChange={(e) => setEta(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100 dark:[color-scheme:dark]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="transit" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="transit" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Transit (Days)
               </Label>
               <Input
@@ -739,12 +748,12 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 type="number"
                 value={transitDays}
                 onChange={(e) => setTransitDays(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="freeDays" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="freeDays" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Free Days
               </Label>
               <Input
@@ -752,19 +761,19 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 type="number"
                 value={freeDays}
                 onChange={(e) => setFreeDays(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="validity" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="validity" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Rate Validity
               </Label>
               <Input
                 id="validity"
                 value={validUntil}
                 onChange={(e) => setValidUntil(e.target.value)}
-                className="h-9.5 rounded-xl"
+                className="h-9.5 rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
               />
             </div>
           </div>
@@ -772,19 +781,19 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           {/* Quotation Reference & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="qref" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="qref" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Quotation Reference
               </Label>
               <Input
                 id="qref"
                 value={quotationReference}
                 onChange={(e) => setQuotationReference(e.target.value)}
-                className="h-9.5 rounded-xl font-mono"
+                className="h-9.5 rounded-xl font-mono dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
                 placeholder="e.g. Q-APEX-2026"
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="notes" className="text-xs font-semibold text-slate-700">
+              <Label htmlFor="notes" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
                 Remarks / Surcharges
               </Label>
               <Input
@@ -792,26 +801,26 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="e.g., Direct vessel sailing, standard demurrage applies"
-                className="h-9.5 text-xs rounded-xl"
+                className="h-9.5 text-xs rounded-xl dark:bg-[#161922] dark:border-white/10 dark:text-zinc-100"
               />
             </div>
           </div>
 
           {/* Original Email / Evidence Snippet */}
           {offer?.originalEmailBody && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-slate-700 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-800 text-[11px]">
-                <Mail className="size-3.5 text-slate-500" />
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#111318] p-3 space-y-1 text-slate-700 dark:text-zinc-300 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-zinc-200 text-[11px]">
+                <Mail className="size-3.5 text-slate-500 dark:text-zinc-400" />
                 <span>Source Email Excerpt (Evidence)</span>
               </div>
-              <p className="font-mono text-[10.5px] text-slate-600 whitespace-pre-wrap bg-white p-2 rounded-lg border border-slate-200/80 max-h-24 overflow-y-auto">
+              <p className="font-mono text-[10.5px] text-slate-600 dark:text-zinc-300 whitespace-pre-wrap bg-white dark:bg-[#161922] p-2 rounded-lg border border-slate-200/80 dark:border-white/10 max-h-24 overflow-y-auto">
                 {offer.originalEmailBody}
               </p>
             </div>
           )}
 
-          <div className="rounded-2xl bg-[#0FA3B1]/10 border border-[#0FA3B1]/20 p-3 flex items-center gap-2.5 text-slate-800 text-xs">
-            <ShieldCheck className="size-4 text-[#0FA3B1] shrink-0" />
+          <div className="rounded-2xl bg-slate-900/10 dark:bg-white/[0.06] border border-slate-900/15 dark:border-white/10 p-3 flex items-center gap-2.5 text-slate-800 dark:text-zinc-200 text-xs">
+            <ShieldCheck className="size-4 text-slate-900 dark:text-zinc-200 shrink-0" />
             <span>
               All status updates, rule extractions, and manual adjustments are tracked with audit
               logs in the timeline.
@@ -819,20 +828,20 @@ export const EditQuotationModal = memo(function EditQuotationModal({
           </div>
 
           {/* Footer Controls */}
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-white/10">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
               disabled={isSubmitting}
-              className="text-xs font-semibold h-9 rounded-xl px-4 cursor-pointer"
+              className="text-xs font-semibold h-9 rounded-xl px-4 cursor-pointer dark:border-white/15 dark:bg-[#161922] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="bg-[#0FA3B1] hover:bg-[#0D919E] text-white text-xs font-bold h-9 px-5 gap-1.5 rounded-xl shadow-xs transition-all cursor-pointer"
+              className="bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 text-white text-xs font-bold h-9 px-5 gap-1.5 rounded-xl shadow-xs transition-all cursor-pointer"
             >
               {isSubmitting ? (
                 <>
@@ -841,7 +850,7 @@ export const EditQuotationModal = memo(function EditQuotationModal({
                 </>
               ) : (
                 <>
-                  <Check className="size-3.5 text-white" />
+                  <Check className="size-3.5" />
                   <span>Save & Confirm Quotation</span>
                 </>
               )}

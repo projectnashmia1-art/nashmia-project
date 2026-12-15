@@ -24,6 +24,7 @@ import { supabase, isSupabaseConfigured } from "./supabase";
 import { safeUuid, updateLocalBooking } from "./supabase-services";
 import { showPillToast } from "./pill-toast";
 import { processIncomingForwarderEmailReply } from "./multi-forwarder-service";
+import { subscribeRealtimeEmails, isEmailStreamHealthy } from "./email-realtime-client";
 import type { ComposeEmailFormValues, EmailMessageRecord } from "@/types/email.types";
 
 interface GmailContextType {
@@ -152,7 +153,7 @@ export function GmailProvider({ children }: { children: ReactNode }) {
       values: ComposeEmailFormValues,
       existingMessageId?: string,
     ): Promise<{ success: boolean; gmailMessageId?: string; gmailThreadId?: string }> => {
-      // 1. Send via Gmail API
+      // 1. Send via Gmail API (Booking Emails Only)
       const gmailResult = await sendEmailDirectlyViaGmail({
         fromEmail: values.fromEmail || googleEmail || "projectnashmia1@gmail.com",
         toEmail: values.toEmail,
@@ -162,7 +163,9 @@ export function GmailProvider({ children }: { children: ReactNode }) {
         subject: values.subject,
         body: values.body,
         bookingId: values.bookingId,
+        movementNumber: values.movementNumber,
         forwarderId: values.forwarderId,
+        emailType: values.emailType,
         userId,
       });
 
@@ -295,6 +298,8 @@ export function GmailProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const isSyncingRef = useRef(false);
+  const consecutiveFailuresRef = useRef(0);
+  const lastFailureTimeRef = useRef(0);
 
   const syncInboxToApp = useCallback(
     async (options?: { silent?: boolean }): Promise<{ imported: number }> => {
@@ -308,6 +313,17 @@ export function GmailProvider({ children }: { children: ReactNode }) {
         return { imported: 0 };
       }
 
+      // Prevent aggressive retry loops if multiple consecutive failures occurred
+      if (consecutiveFailuresRef.current >= 3) {
+        const cooldownMs = Math.min(
+          60000 * Math.pow(1.5, consecutiveFailuresRef.current - 3),
+          300000,
+        );
+        if (Date.now() - lastFailureTimeRef.current < cooldownMs) {
+          return { imported: 0 };
+        }
+      }
+
       isSyncingRef.current = true;
       try {
         setIsLoadingMessages(true);
@@ -319,7 +335,7 @@ export function GmailProvider({ children }: { children: ReactNode }) {
           return { imported: 0 };
         }
 
-        // 2. Try Supabase Edge Function first if configured
+        // 2. Call server-side API endpoint /api/gmail/sync-replies directly for low-latency incremental sync
         let serverResult: {
           success?: boolean;
           syncedCount?: number;
@@ -333,38 +349,26 @@ export function GmailProvider({ children }: { children: ReactNode }) {
           }>;
         } | null = null;
 
-        if (isSupabaseConfigured) {
-          try {
-            const { data, error } = await supabase.functions.invoke("sync-gmail-replies", {
-              body: { userId: safeUuid(userId), maxResults: 10 },
-            });
-            if (!error && data) {
-              serverResult = data;
-            }
-          } catch {
-            // Fall through to server API route
-          }
-        }
+        const res = await fetch("/api/gmail/sync-replies", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            userId: safeUuid(userId),
+            userEmail: googleEmail,
+            accessToken: token || undefined,
+            maxResults: 15,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
 
-        // 3. Call server-side API endpoint /api/gmail/sync-replies
-        if (!serverResult || !serverResult.success) {
-          const res = await fetch("/api/gmail/sync-replies", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify({
-              userId: safeUuid(userId),
-              userEmail: googleEmail,
-              accessToken: token || undefined,
-              maxResults: 10,
-            }),
-          });
-
-          if (res.ok) {
-            serverResult = await res.json();
-          }
+        if (res.ok) {
+          serverResult = await res.json();
+          consecutiveFailuresRef.current = 0;
+        } else {
+          consecutiveFailuresRef.current += 1;
         }
 
         const importedCount = serverResult?.newMessages ?? serverResult?.syncedCount ?? 0;
@@ -449,6 +453,8 @@ export function GmailProvider({ children }: { children: ReactNode }) {
 
         return { imported: importedCount };
       } catch (err: unknown) {
+        consecutiveFailuresRef.current += 1;
+        lastFailureTimeRef.current = Date.now();
         const msg = err instanceof Error ? err.message : "Failed to sync inbox";
         if (!options?.silent) {
           showPillToast.error(msg, "Inbox Sync Notice");
@@ -462,51 +468,84 @@ export function GmailProvider({ children }: { children: ReactNode }) {
     [userId, googleEmail],
   );
 
-  // Continuous Fast Background Polling & Window Focus sync
+  // Continuous Real-Time SSE + Fast Fallback Background Polling & Window Focus sync
   useEffect(() => {
     if (!isConnected) return;
 
     let lastSyncTime = Date.now();
+    const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
-    // Initial sync quickly after client settles (1500ms)
-    const initialTimer = setTimeout(() => {
+    const scheduleTrackedTimeout = (fn: () => void, ms: number) => {
+      const tid = setTimeout(() => {
+        activeTimers.delete(tid);
+        fn();
+      }, ms);
+      activeTimers.add(tid);
+      return tid;
+    };
+
+    // Listen to SSE push events so sync timestamps & email caches update instantaneously
+    const unsubscribeSse = subscribeRealtimeEmails((payload) => {
+      if (
+        payload.event === "email:new" ||
+        payload.event === "email:sent" ||
+        payload.event === "email:sync"
+      ) {
+        const nowIso = payload.syncedAt || new Date().toISOString();
+        lastSyncTime = Date.now();
+        setLastSyncAt(nowIso);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("nashmia_emails_updated", {
+              detail: { importedCount: payload.newMessages || 1 },
+            }),
+          );
+        }
+      }
+    });
+
+    // Immediate initial sync when connected (200ms)
+    scheduleTrackedTimeout(() => {
       lastSyncTime = Date.now();
       void syncInboxToApp({ silent: true });
-    }, 1500);
+    }, 200);
 
-    // Periodic polling every 30 seconds when tab is active so emails stay fresh without client lag
+    // Responsive 8s fallback poll when tab is visible (especially if SSE is reconnecting)
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (isEmailStreamHealthy() && Date.now() - lastSyncTime < 15000) return;
       lastSyncTime = Date.now();
       void syncInboxToApp({ silent: true });
-    }, 30000);
+    }, 8000);
 
-    // Sync immediately when user switches back to the tab if > 3s have elapsed
+    // Sync immediately when user switches back to the tab if > 2s have elapsed
     const handleFocus = () => {
-      if (Date.now() - lastSyncTime > 3000) {
+      if (Date.now() - lastSyncTime > 2000) {
         lastSyncTime = Date.now();
         void syncInboxToApp({ silent: true });
       }
     };
 
-    // Fast-track sync after an email is sent to quickly capture auto-responses or fast quotes
+    // Fast-track sync right after an email is sent to capture immediate forwarder replies
     const handleEmailSent = () => {
-      setTimeout(() => {
+      scheduleTrackedTimeout(() => {
         lastSyncTime = Date.now();
         void syncInboxToApp({ silent: true });
-      }, 1500);
-      setTimeout(() => {
+      }, 600);
+      scheduleTrackedTimeout(() => {
         lastSyncTime = Date.now();
         void syncInboxToApp({ silent: true });
-      }, 5000);
+      }, 2500);
     };
 
     window.addEventListener("focus", handleFocus);
     window.addEventListener("nashmia:email-sent", handleEmailSent);
 
     return () => {
-      clearTimeout(initialTimer);
+      unsubscribeSse();
       clearInterval(interval);
+      activeTimers.forEach((tid) => clearTimeout(tid));
+      activeTimers.clear();
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("nashmia:email-sent", handleEmailSent);
     };

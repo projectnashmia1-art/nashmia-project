@@ -1,6 +1,16 @@
+import { lazy, Suspense } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLayout } from "@/components/nashmia/AppLayout";
-import { ForwardersDirectoryPage } from "@/components/nashmia/forwarders/ForwardersDirectoryPage";
+import {
+  DirectorySummaryStripSkeleton,
+  DirectoryCardGridSkeleton,
+} from "@/components/nashmia/skeletons/DirectorySkeletons";
+
+const ForwardersDirectoryPage = lazy(() =>
+  import("@/components/nashmia/forwarders/ForwardersDirectoryPage").then((m) => ({
+    default: m.ForwardersDirectoryPage,
+  })),
+);
 
 const title = "Forwarders Directory | Nashmia Industries Logistics Platform";
 const description =
@@ -20,8 +30,19 @@ export const Route = createFileRoute("/forwarders")({
 
 function ForwardersRoute() {
   return (
-    <AppLayout bg="bg-white">
-      {({ onOpenMobileMenu }) => <ForwardersDirectoryPage onOpenMobileMenu={onOpenMobileMenu} />}
+    <AppLayout bg="bg-white dark:bg-[#090B0E]">
+      {({ onOpenMobileMenu }) => (
+        <Suspense
+          fallback={
+            <div className="space-y-6 p-4 sm:p-6">
+              <DirectorySummaryStripSkeleton />
+              <DirectoryCardGridSkeleton count={6} />
+            </div>
+          }
+        >
+          <ForwardersDirectoryPage onOpenMobileMenu={onOpenMobileMenu} />
+        </Suspense>
+      )}
     </AppLayout>
   );
 }

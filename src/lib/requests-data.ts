@@ -2,11 +2,14 @@ import { supabase, isSupabaseConfigured } from "./supabase";
 import {
   safeUuid,
   fetchBookingsFromSupabase,
-  updateLocalBooking,
+  saveLocalBookings,
   getLocalBookings,
   safeInsertNotification,
   markIdentifierConfirmed,
+  getConfirmedIdentifiersSet,
   isBookingConfirmed as checkIsBookingConfirmed,
+  getLocalBuyers,
+  getLocalSuppliers,
   type FullBookingRecord,
 } from "./supabase-services";
 import type {
@@ -26,7 +29,10 @@ export const INITIAL_REQUESTS: BookingRequestRecord[] = [];
 /**
  * Maps Supabase FullBookingRecord to BookingRequestRecord
  */
-export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRequestRecord {
+export function mapBookingRecordToRequest(
+  booking: FullBookingRecord,
+  prebuiltConfirmedSet?: Set<string>,
+): BookingRequestRecord {
   // Infer priority from special instructions or notes
   let priority: RequestPriority = "Normal";
   const specialText = `${booking.special_instructions || ""} ${booking.notes || ""}`.toLowerCase();
@@ -56,6 +62,7 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
     checkIsBookingConfirmed(
       booking,
       booking.id || booking.movement_number || booking.booking_reference,
+      prebuiltConfirmedSet,
     ) ||
     upperStatus === "CONFIRMED" ||
     upperStatus === "BOOKING CONFIRMED" ||
@@ -130,12 +137,8 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
     (booking.container_size === "40HC" ? 68 : booking.container_size === "45HC" ? 86 : 33);
   const packagesCount = containerCount * 650;
 
-  // Derive cut-off timestamps relative to ETD
-  const etdDate = booking.etd ? new Date(booking.etd) : new Date(Date.now() + 7 * 86400000);
-  const etdStr = etdDate.toISOString().split("T")[0];
-  const siCutoffDate = new Date(etdDate.getTime() - 2 * 86400000);
-  const vgmCutoffDate = new Date(etdDate.getTime() - 1 * 86400000);
-
+  // Derive authentic schedule values without fabricating synthetic cut-offs or dates
+  const authenticEtd = booking.etd || undefined;
   const preferredCarrier =
     booking.shipping_line?.name || booking.vessel_name?.split(" ")[0] || "Ocean Carrier";
 
@@ -173,6 +176,12 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
       booking.buyer?.company_name ||
       booking.buyer_name ||
       (booking as { buyerName?: string })?.buyerName ||
+      (booking.buyer_id
+        ? getLocalBuyers().find((b) => b.id === booking.buyer_id)?.name
+        : undefined) ||
+      (booking.buyer_id
+        ? getLocalBuyers().find((b) => b.id === booking.buyer_id)?.company
+        : undefined) ||
       "Buyer",
     buyerCode: booking.buyer?.code || "BUYER",
     buyerCountry: booking.buyer?.country || "International",
@@ -181,6 +190,9 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
       (booking.buyer as { name?: string })?.name ||
       booking.buyer?.company_name ||
       booking.buyer_name ||
+      (booking.buyer_id
+        ? getLocalBuyers().find((b) => b.id === booking.buyer_id)?.company
+        : undefined) ||
       "Consignee on File",
     supplierId: booking.supplier_id || undefined,
     supplierName:
@@ -188,6 +200,12 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
       booking.supplier?.company_name ||
       booking.supplier_name ||
       (booking as { supplierName?: string })?.supplierName ||
+      (booking.supplier_id
+        ? getLocalSuppliers().find((s) => s.id === booking.supplier_id)?.name
+        : undefined) ||
+      (booking.supplier_id
+        ? getLocalSuppliers().find((s) => s.id === booking.supplier_id)?.companyName
+        : undefined) ||
       "Supplier",
     supplierCode: booking.supplier?.code || "SUPPLIER",
     supplierCity:
@@ -211,11 +229,8 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
     polName,
     podCode,
     podName,
-    requestedEtd: (conf.etd as string) || etdStr,
-    estimatedEta:
-      (conf.eta as string) ||
-      booking.eta ||
-      new Date(etdDate.getTime() + 21 * 86400000).toISOString().split("T")[0],
+    requestedEtd: (conf.etd as string) || authenticEtd || "Pending",
+    estimatedEta: (conf.eta as string) || booking.eta || undefined,
     containerSize: (booking.container_size as ContainerSize) || "40HC",
     containerType: booking.container_type || "High Cube Dry",
     containerCount,
@@ -248,18 +263,66 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
       packageType: "Export Master Cartons / Pallets",
     },
     siCutoff:
-      (booking.cut_off_dates as { siCutoff?: string })?.siCutoff ||
-      (booking.confirmation_details as { cut_off_dates?: { siCutoff?: string } })?.cut_off_dates
-        ?.siCutoff ||
-      `${siCutoffDate.toISOString().split("T")[0]} 18:00`,
+      (booking.cut_off_dates as { siCutoff?: string; si_cutoff?: string })?.siCutoff ||
+      (booking.cut_off_dates as { siCutoff?: string; si_cutoff?: string })?.si_cutoff ||
+      (
+        booking.confirmation_details as {
+          cut_off_dates?: { siCutoff?: string; si_cutoff?: string };
+        }
+      )?.cut_off_dates?.siCutoff ||
+      (
+        booking.confirmation_details as {
+          cut_off_dates?: { siCutoff?: string; si_cutoff?: string };
+        }
+      )?.cut_off_dates?.si_cutoff ||
+      undefined,
     vgmCutoff:
-      (booking.cut_off_dates as { vgmCutoff?: string })?.vgmCutoff ||
-      (booking.confirmation_details as { cut_off_dates?: { vgmCutoff?: string } })?.cut_off_dates
-        ?.vgmCutoff ||
-      `${vgmCutoffDate.toISOString().split("T")[0]} 12:00`,
+      (booking.cut_off_dates as { vgmCutoff?: string; vgm_cutoff?: string })?.vgmCutoff ||
+      (booking.cut_off_dates as { vgmCutoff?: string; vgm_cutoff?: string })?.vgm_cutoff ||
+      (
+        booking.confirmation_details as {
+          cut_off_dates?: { vgmCutoff?: string; vgm_cutoff?: string };
+        }
+      )?.cut_off_dates?.vgmCutoff ||
+      (
+        booking.confirmation_details as {
+          cut_off_dates?: { vgmCutoff?: string; vgm_cutoff?: string };
+        }
+      )?.cut_off_dates?.vgm_cutoff ||
+      undefined,
     gateCutoff:
-      (booking.cut_off_dates as { gateCutoff?: string; portCutoff?: string })?.gateCutoff ||
-      (booking.cut_off_dates as { gateCutoff?: string; portCutoff?: string })?.portCutoff ||
+      (
+        booking.cut_off_dates as {
+          gateCutoff?: string;
+          gate_cutoff?: string;
+          portCutoff?: string;
+          port_cutoff?: string;
+        }
+      )?.gateCutoff ||
+      (
+        booking.cut_off_dates as {
+          gateCutoff?: string;
+          gate_cutoff?: string;
+          portCutoff?: string;
+          port_cutoff?: string;
+        }
+      )?.gate_cutoff ||
+      (
+        booking.cut_off_dates as {
+          gateCutoff?: string;
+          gate_cutoff?: string;
+          portCutoff?: string;
+          port_cutoff?: string;
+        }
+      )?.portCutoff ||
+      (
+        booking.cut_off_dates as {
+          gateCutoff?: string;
+          gate_cutoff?: string;
+          portCutoff?: string;
+          port_cutoff?: string;
+        }
+      )?.port_cutoff ||
       (
         booking.confirmation_details as {
           cut_off_dates?: { gateCutoff?: string; portCutoff?: string };
@@ -270,7 +333,7 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
           cut_off_dates?: { gateCutoff?: string; portCutoff?: string };
         }
       )?.cut_off_dates?.portCutoff ||
-      `${vgmCutoffDate.toISOString().split("T")[0]} 22:00`,
+      undefined,
     specialInstructions:
       (conf.special_instructions as string) ||
       booking.special_instructions ||
@@ -321,73 +384,54 @@ export function mapBookingRecordToRequest(booking: FullBookingRecord): BookingRe
 }
 
 /**
+ * Maps an array of booking records to BookingRequestRecord using a shared confirmed-identifiers snapshot.
+ */
+export function mapBookingRecordsToRequestsBatch(
+  bookings: FullBookingRecord[],
+): BookingRequestRecord[] {
+  if (!bookings || bookings.length === 0) return [];
+  const confirmedSet = getConfirmedIdentifiersSet();
+  return bookings.map((b) => mapBookingRecordToRequest(b, confirmedSet));
+}
+
+/**
  * Fetch all booking requests from Supabase without any demo or mock items
  */
 export async function fetchBookingRequestsFromSupabase(
   userId?: string | null,
 ): Promise<BookingRequestRecord[]> {
   try {
-    const bookings = await fetchBookingsFromSupabase(userId);
+    const bookingsPromise = fetchBookingsFromSupabase(userId);
+    const confirmationsPromise = isSupabaseConfigured
+      ? supabase
+          .from("email_confirmations")
+          .select("booking_id, movement_number, confirmation_status")
+          .eq("confirmation_status", "CONFIRMED")
+          .limit(200)
+          .then((res) => res.data || [])
+          .catch(() => [])
+      : Promise.resolve([]);
+
+    const [bookings, confs] = await Promise.all([bookingsPromise, confirmationsPromise]);
     if (!bookings || bookings.length === 0) {
       return [];
     }
 
-    // Gather all confirmed identifiers (movement numbers, booking refs, ids) from emails
+    // Gather all confirmed identifiers (movement numbers, booking refs, ids) once per batch
+    const prebuiltConfirmedSet = getConfirmedIdentifiersSet();
     const confirmedIdentifiers = new Set<string>();
+    for (const id of prebuiltConfirmedSet) {
+      confirmedIdentifiers.add(id.toLowerCase());
+    }
 
-    if (typeof window !== "undefined") {
-      try {
-        const rawEmails = localStorage.getItem("nashmia_custom_emails_v1");
-        if (rawEmails) {
-          const parsed = JSON.parse(rawEmails);
-          if (Array.isArray(parsed)) {
-            for (const em of parsed) {
-              const subj = (em.subject || "").toLowerCase();
-              const body = (em.body || "").toLowerCase();
-              const isEmailConfirmed =
-                em.confirmationStatus === "CONFIRMED" ||
-                em.emailType === "BOOKING_CONFIRMATION" ||
-                subj.includes("booking confirmed") ||
-                subj.includes("space confirmed") ||
-                body.includes("booking confirmed") ||
-                body.includes("booking is confirmed") ||
-                body.includes("space is confirmed") ||
-                body.includes("space confirmed");
-
-              if (isEmailConfirmed) {
-                if (em.movementNumber)
-                  confirmedIdentifiers.add(em.movementNumber.trim().toLowerCase());
-                if (em.bookingReference)
-                  confirmedIdentifiers.add(em.bookingReference.trim().toLowerCase());
-                if (em.bookingId) confirmedIdentifiers.add(em.bookingId.trim().toLowerCase());
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.warn("[fetchBookingRequestsFromSupabase] Local email scan notice:", err);
+    if (Array.isArray(confs)) {
+      for (const c of confs) {
+        if (c.movement_number) confirmedIdentifiers.add(c.movement_number.trim().toLowerCase());
+        if (c.booking_id) confirmedIdentifiers.add(c.booking_id.trim().toLowerCase());
       }
     }
 
-    if (isSupabaseConfigured) {
-      try {
-        const { data: confs } = await supabase
-          .from("email_confirmations")
-          .select("booking_id, movement_number, confirmation_status")
-          .eq("confirmation_status", "CONFIRMED")
-          .limit(200);
-
-        if (confs) {
-          for (const c of confs) {
-            if (c.movement_number) confirmedIdentifiers.add(c.movement_number.trim().toLowerCase());
-            if (c.booking_id) confirmedIdentifiers.add(c.booking_id.trim().toLowerCase());
-          }
-        }
-      } catch {
-        // Table or query check notice
-      }
-    }
-
+    const updatedConfirmedBookings: FullBookingRecord[] = [];
     const rawRequests = bookings.map((booking) => {
       const bRef = (booking.booking_reference || "").trim().toLowerCase();
       const movNum = (booking.movement_number || "").trim().toLowerCase();
@@ -412,6 +456,8 @@ export async function fetchBookingRequestsFromSupabase(
           currentUpper === "RATE VERIFICATION" ||
           currentUpper === "LINE ALLOCATION";
 
+        const needsLocalUpdate = isEarlyStage || booking.confirmation_status !== "CONFIRMED";
+
         if (isEarlyStage) {
           booking.status = "Booking Confirmed";
         }
@@ -419,20 +465,17 @@ export async function fetchBookingRequestsFromSupabase(
         booking.confirmed_at = booking.confirmed_at || new Date().toISOString();
         booking.confirmed_by = booking.confirmed_by || "Operations Desk";
 
-        // Auto-persist in local store while respecting advanced lifecycle stages
-        updateLocalBooking(booking.id, {
-          status: booking.status,
-          confirmation_status: "CONFIRMED",
-          confirmed_at: booking.confirmed_at,
-          confirmed_by: booking.confirmed_by,
-          forwarder_name: booking.forwarder_name,
-          rate_amount: booking.rate_amount,
-          total_freight: booking.total_freight,
-        });
+        if (needsLocalUpdate) {
+          updatedConfirmedBookings.push(booking);
+        }
       }
 
-      return mapBookingRecordToRequest(booking);
+      return mapBookingRecordToRequest(booking, prebuiltConfirmedSet);
     });
+
+    if (updatedConfirmedBookings.length > 0) {
+      saveLocalBookings(updatedConfirmedBookings, false);
+    }
 
     // Grouping rule: exactly ONE main request per booking / Movement Number
     const groupedByMovement = new Map<string, BookingRequestRecord>();
@@ -455,7 +498,7 @@ export async function fetchBookingRequestsFromSupabase(
     return Array.from(groupedByMovement.values());
   } catch (err) {
     console.warn("[fetchBookingRequestsFromSupabase] Exception:", err);
-    return [];
+    throw err;
   }
 }
 

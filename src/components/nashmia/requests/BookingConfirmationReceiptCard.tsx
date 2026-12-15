@@ -470,25 +470,25 @@ export const BookingConfirmationReceiptCard = memo(function BookingConfirmationR
         <head>
           <title>Booking Confirmation Receipt - ${movementNumber || "Official"}</title>
           <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; padding: 40px; margin: 0; background: #f8fafc; }
-            .receipt-card { max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 20px; padding: 32px 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); text-align: center; border: 1px solid #e2e8f0; }
-            .top-icon { width: 44px; height: 44px; background: #10B981; border-radius: 50%; color: white; display: flex; align-items: center; justify-content: center; font-size: 22px; margin: 0 auto 14px; font-weight: bold; }
-            .title { font-size: 20px; font-weight: 800; color: #0f172a; margin: 0; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #020617; padding: 40px; margin: 0; background: #ffffff; }
+            .receipt-card { max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px 28px; text-align: center; border: 1px solid #e2e8f0; }
+            .top-icon { width: 42px; height: 42px; background: #020617; border-radius: 12px; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 20px; margin: 0 auto 14px; font-weight: 700; }
+            .title { font-size: 19px; font-weight: 700; color: #020617; margin: 0; letter-spacing: -0.02em; }
             .subtitle { font-size: 12px; color: #64748b; margin-top: 4px; margin-bottom: 18px; }
-            .divider { border-top: 1px solid #f1f5f9; margin-bottom: 16px; }
-            .hero-label { font-size: 11px; color: #64748b; font-weight: 500; margin-bottom: 2px; text-transform: uppercase; letter-spacing: 0.05em; }
-            .hero-value { font-size: 24px; font-weight: 900; color: #0f172a; margin-bottom: 20px; }
+            .divider { border-top: 1px dashed #e2e8f0; margin-bottom: 18px; }
+            .hero-label { font-size: 10.5px; color: #64748b; font-weight: 600; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.06em; }
+            .hero-value { font-size: 24px; font-weight: 800; color: #020617; margin-bottom: 20px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
             .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; margin-bottom: 20px; }
-            .tile { background: #f8fafc; border-radius: 8px; padding: 8px 10px; }
-            .tile-label { font-size: 10px; color: #64748b; font-weight: 500; margin-bottom: 2px; text-transform: uppercase; }
-            .tile-value { font-size: 12px; font-weight: 700; color: #0f172a; word-break: break-word; }
-            .footer-action { font-size: 11.5px; font-weight: 600; color: #64748b; border-top: 1px solid #f1f5f9; pt: 12px; }
+            .tile { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 11px; }
+            .tile-label { font-size: 10px; color: #64748b; font-weight: 600; margin-bottom: 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+            .tile-value { font-size: 12px; font-weight: 600; color: #020617; word-break: break-word; font-variant-numeric: tabular-nums; }
+            .footer-action { font-size: 11px; font-weight: 500; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 14px; }
           </style>
         </head>
         <body>
           <div class="receipt-card">
             <div class="top-icon">&#10003;</div>
-            <h1 class="title">Booking Confirmed!</h1>
+            <h1 class="title">Booking Confirmed</h1>
             <p class="subtitle">Your booking has been successfully confirmed.</p>
             <div class="divider"></div>
 
@@ -558,333 +558,203 @@ export const BookingConfirmationReceiptCard = memo(function BookingConfirmationR
       <div
         ref={receiptPrintRef}
         className={cn(
-          "group relative flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4.5 shadow-[0_2px_12px_-2px_rgba(0,0,0,0.04)] transition-all duration-200 hover:border-slate-300 hover:shadow-[0_6px_20px_-3px_rgba(0,0,0,0.07)]",
+          "group relative flex flex-col justify-between rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#111318] p-5 transition-colors duration-150 hover:border-slate-300 dark:hover:border-white/20",
           className,
         )}
       >
         <div>
-          {/* Top Green Icon Button - Centered at top, ring-4 white */}
-          <div className="flex justify-center -mt-7 mb-1.5">
-            <div className="size-10 rounded-full bg-[#10B981] text-white flex items-center justify-center shadow-sm ring-4 ring-white">
-              <Check className="size-5 stroke-[3]" />
-            </div>
-          </div>
-
-          {/* Heading & Subtitle */}
-          <div className="text-center">
-            <h3 className="text-[17.5px] font-bold tracking-tight text-slate-900 leading-tight">
-              Booking Confirmed!
-            </h3>
-            <p className="mt-0.5 text-[11.5px] text-slate-500 font-normal">
-              Your booking has been successfully confirmed.
-            </p>
-          </div>
-
-          {/* Subtle Horizontal Divider */}
-          <div className="w-full border-t border-slate-100 my-2.5" />
-
-          {/* Hero Section: Total Agreed Freight / Agreed Rate */}
-          {(totalFreight || finalAgreedRate) && (
-            <div className="text-center">
-              <span className="text-[10.5px] font-medium uppercase tracking-wider text-slate-400 block">
-                {totalFreight ? "Total Agreed Freight" : "Agreed Rate"}
-              </span>
-              <div className="text-[22px] font-extrabold tracking-tight text-slate-900">
-                {currency} {(totalFreight || finalAgreedRate)?.toLocaleString()}
+          {/* Minimal Header */}
+          <div className="flex items-start justify-between gap-2 pb-3.5 border-b border-slate-100 dark:border-white/[0.06]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                <Check className="size-3.5 stroke-[2.5]" />
+                <span>Booking Confirmed</span>
               </div>
-            </div>
-          )}
-
-          {/* All Details in Small Words - BORDERLESS COMPACT CARD */}
-          <div className="mt-2.5 rounded-xl bg-slate-50/70 p-2.5 space-y-2 text-left">
-            {/* Row 1: Ref Number & Confirmed Time */}
-            <div className="grid grid-cols-2 gap-2">
               {movementNumber && (
-                <div>
-                  <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                    Ref Number
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="font-mono text-[13.5px] font-semibold text-slate-950 dark:text-zinc-100 tabular-nums truncate">
+                    {movementNumber}
                   </span>
-                  <div className="flex items-center gap-1 font-bold text-[11.5px] text-slate-900">
-                    <span className="font-mono truncate">{movementNumber}</span>
-                    <button
-                      type="button"
-                      onClick={handleCopyReference}
-                      className="size-3.5 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
-                      title="Copy reference"
-                    >
-                      {isCopied ? (
-                        <Check className="size-2.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="size-2.5" />
-                      )}
-                    </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyReference}
+                    className="text-slate-400 dark:text-zinc-500 hover:text-slate-950 dark:hover:text-zinc-100 cursor-pointer shrink-0 transition-colors"
+                    title="Copy reference"
+                  >
+                    {isCopied ? (
+                      <Check className="size-3 text-slate-950 dark:text-zinc-100" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {(totalFreight || finalAgreedRate) && (
+              <div className="text-right shrink-0">
+                <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">
+                  {totalFreight ? "Total Freight" : "Agreed Rate"}
+                </span>
+                <div className="text-[17px] font-semibold tracking-tight text-slate-950 dark:text-zinc-100 tabular-nums">
+                  {currency} {(totalFreight || finalAgreedRate)?.toLocaleString()}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Flat Single-Elevation Details Grid */}
+          <div className="py-3.5 space-y-2.5 text-left">
+            {(polCode || podCode || polName || podName || etd || eta) && (
+              <div className="flex items-center justify-between gap-2 text-[12px]">
+                {(polCode || podCode || polName || podName) && (
+                  <div className="flex items-center gap-1.5 font-medium text-slate-900 dark:text-zinc-100 truncate">
+                    {polMeta?.countryCode && (
+                      <CountryFlagSvg countryCode={polMeta.countryCode} size="xs" />
+                    )}
+                    <span>{polCode || polName}</span>
+                    <span className="text-slate-400 dark:text-zinc-500">→</span>
+                    {podMeta?.countryCode && (
+                      <CountryFlagSvg countryCode={podMeta.countryCode} size="xs" />
+                    )}
+                    <span>{podCode || podName}</span>
+                  </div>
+                )}
+
+                {(etd || eta) && (
+                  <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums truncate shrink-0">
+                    {etd && eta ? `${etd} → ${eta}` : etd ? `ETD ${etd}` : `ETA ${eta}`}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pt-2.5 border-t border-slate-100 dark:border-white/[0.06]">
+              {forwarderName && (
+                <div className="min-w-0">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">
+                    Forwarder
+                  </span>
+                  <div
+                    className="font-medium text-[12px] text-slate-950 dark:text-zinc-100 truncate"
+                    title={forwarderName}
+                  >
+                    {forwarderName}
                   </div>
                 </div>
               )}
 
-              {formattedConfirmedDate && (
-                <div>
-                  <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                    Confirmed Time
+              {finalAgreedRate !== null && (
+                <div className="min-w-0">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">
+                    Unit Rate
                   </span>
-                  <div className="font-semibold text-[11px] text-slate-800 truncate">
-                    {formattedConfirmedDate}
-                    {formattedConfirmedTime ? `, ${formattedConfirmedTime}` : ""}
+                  <div className="font-semibold text-[12px] text-slate-950 dark:text-zinc-100 tabular-nums truncate">
+                    ${finalAgreedRate.toLocaleString()} {currency}
+                  </div>
+                </div>
+              )}
+
+              {(shippingLine || vesselName) && (
+                <div className="min-w-0">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">
+                    Carrier / Vessel
+                  </span>
+                  <div
+                    className="font-medium text-[12px] text-slate-800 dark:text-zinc-200 truncate"
+                    title={vesselName || shippingLine}
+                  >
+                    {shippingLine || vesselName}
+                    {shippingLine && vesselName ? ` · ${vesselName}` : ""}
+                  </div>
+                </div>
+              )}
+
+              {(containerCount || containerSize) && (
+                <div className="min-w-0">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">
+                    Equipment
+                  </span>
+                  <div className="font-medium text-[12px] text-slate-900 dark:text-zinc-100 tabular-nums truncate">
+                    {containerCount ? `${containerCount}x ` : ""}
+                    {containerSize}
+                  </div>
+                </div>
+              )}
+
+              {buyerName && (
+                <div className="min-w-0">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">Buyer</span>
+                  <div
+                    className="font-medium text-[12px] text-slate-900 dark:text-zinc-100 truncate"
+                    title={buyerName}
+                  >
+                    {buyerName}
+                  </div>
+                </div>
+              )}
+
+              {supplierName && (
+                <div className="min-w-0">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">
+                    Supplier
+                  </span>
+                  <div
+                    className="font-medium text-[12px] text-slate-800 dark:text-zinc-200 truncate"
+                    title={supplierName}
+                  >
+                    {supplierName}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Row 2: Forwarder & Agreed Rate */}
-            {(forwarderName || finalAgreedRate !== null) && (
-              <div className="grid grid-cols-2 gap-2 border-t border-slate-200/50 pt-1.5">
-                {forwarderName && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Forwarder
-                    </span>
-                    <div
-                      className="font-semibold text-[11.5px] text-slate-900 truncate"
-                      title={forwarderName}
-                    >
-                      {forwarderName}
-                    </div>
-                  </div>
-                )}
-
-                {finalAgreedRate !== null && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Agreed Rate
-                    </span>
-                    <div className="font-bold text-[11.5px] text-[#009EE2] truncate">
-                      ${finalAgreedRate.toLocaleString()} {currency}
-                      <span className="text-[9.5px] text-slate-500 font-normal ml-0.5">/cntr</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Row 3: Shipping Line & Vessel */}
-            {(shippingLine || vesselName) && (
-              <div className="grid grid-cols-2 gap-2 border-t border-slate-200/50 pt-1.5">
-                {shippingLine && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Shipping Line
-                    </span>
-                    <div
-                      className="font-semibold text-[11px] text-slate-900 truncate"
-                      title={shippingLine}
-                    >
-                      {shippingLine}
-                    </div>
-                  </div>
-                )}
-
-                {vesselName && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Vessel
-                    </span>
-                    <div
-                      className="font-semibold text-[11px] text-slate-800 truncate"
-                      title={vesselName}
-                    >
-                      {vesselName}
-                      {voyageNumber && (
-                        <span className="text-slate-400 font-normal"> · {voyageNumber}</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Row 4: ETD & ETA */}
-            {(etd || eta) && (
-              <div className="grid grid-cols-2 gap-2 border-t border-slate-200/50 pt-1.5">
-                <div>
-                  <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                    ETD & ETA
-                  </span>
-                  <div className="font-semibold text-[11px] text-slate-800 truncate">
-                    {etd && eta ? (
-                      <>
-                        {etd} <span className="text-slate-400">→</span> {eta}
-                      </>
-                    ) : etd ? (
-                      `ETD: ${etd}`
-                    ) : (
-                      `ETA: ${eta}`
-                    )}
-                  </div>
-                </div>
-
-                {(polCode || podCode || polName || podName) && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Load & Dest Ports
-                    </span>
-                    <div className="flex items-center gap-1 font-semibold text-[11px] text-slate-900 truncate">
-                      {polMeta?.countryCode && (
-                        <CountryFlagSvg countryCode={polMeta.countryCode} size="xs" />
-                      )}
-                      <span>{polCode || polName}</span>
-                      <span className="text-slate-400">→</span>
-                      {podMeta?.countryCode && (
-                        <CountryFlagSvg countryCode={podMeta.countryCode} size="xs" />
-                      )}
-                      <span>{podCode || podName}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Row 5: Pickup Date & Pickup Address */}
-            {(pickupDate || pickupAddress) && (
-              <div className="grid grid-cols-2 gap-2 border-t border-slate-200/50 pt-1.5">
-                {pickupDate && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Pickup Date
-                    </span>
-                    <div className="font-semibold text-[11px] text-slate-800 truncate">
-                      {pickupDate}
-                    </div>
-                  </div>
-                )}
-
-                {pickupAddress && (
-                  <div className={cn(!pickupDate && "col-span-2")}>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Pickup Address
-                    </span>
-                    <div
-                      className="font-semibold text-[11px] text-slate-800 truncate"
-                      title={pickupAddress}
-                    >
-                      {pickupAddress}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Row 6: Equipment (Container & Qty) */}
-            {(containerCount || containerSize) && (
-              <div className="grid grid-cols-2 gap-2 border-t border-slate-200/50 pt-1.5">
-                <div>
-                  <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                    Container & Qty
-                  </span>
-                  <div className="font-semibold text-[11px] text-slate-900 truncate">
-                    {containerCount ? `${containerCount}x ` : ""}
-                    {containerSize}{" "}
-                    {containerType && (
-                      <span className="text-[10px] text-slate-500 font-normal">
-                        ({containerType})
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {buyerName && (
-                  <div>
-                    <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                      Buyer
-                    </span>
-                    <div
-                      className="font-semibold text-[11.5px] text-slate-900 truncate"
-                      title={buyerName}
-                    >
-                      {buyerName}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Row 7: Cargo Details (Special instructions & cargo specification) */}
-            {cargoDetails && (
-              <div className="border-t border-slate-200/50 pt-1.5">
-                <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                  Cargo Details
+            {formattedConfirmedDate && (
+              <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                <span>Confirmed</span>
+                <span>
+                  {formattedConfirmedDate}
+                  {formattedConfirmedTime ? `, ${formattedConfirmedTime}` : ""}
                 </span>
-                <div
-                  className="font-medium text-[11px] text-slate-800 line-clamp-2 leading-relaxed"
-                  title={cargoDetails}
-                >
-                  {cargoDetails}
-                </div>
-              </div>
-            )}
-
-            {/* Row 8: Supplier / Load Point (Only if filled) */}
-            {supplierName && (
-              <div className="border-t border-slate-200/50 pt-1.5">
-                <span className="text-[9.5px] font-medium text-slate-400 uppercase tracking-wide block">
-                  Supplier / Load Point
-                </span>
-                <div
-                  className="font-semibold text-[11px] text-slate-800 truncate"
-                  title={`${supplierName}${supplierCity ? ` (${supplierCity})` : ""}`}
-                >
-                  {supplierName}
-                  {supplierCity && (
-                    <span className="text-slate-400 font-normal"> ({supplierCity})</span>
-                  )}
-                </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Action Link: Get PDF Receipt */}
-        <div className="mt-2.5 flex flex-col items-center">
+        {/* Receipt Footer Actions */}
+        <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] flex items-center gap-2">
           <button
             type="button"
             onClick={handlePrint}
-            className="flex items-center justify-center gap-1.5 text-slate-900 hover:text-[#009EE2] font-semibold text-[12.5px] py-0.5 cursor-pointer transition-colors active:scale-95"
+            className="flex h-8.5 flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-950 font-medium text-xs cursor-pointer transition-colors"
           >
-            <Download className="size-3.5 stroke-[2.2]" />
-            <span>Get PDF Receipt</span>
+            <Download className="size-3.5 stroke-[2]" />
+            <span>PDF Receipt</span>
           </button>
 
-          {/* Compact Sub-links: View Details & View Documents */}
-          <div className="mt-1.5 flex items-center justify-center gap-3 text-[11px] text-slate-500 border-t border-slate-100 pt-1.5 w-full">
-            <button
-              type="button"
-              onClick={() => onSelectRequest(request)}
-              className="hover:text-slate-900 font-medium cursor-pointer transition-colors"
-            >
-              View Details
-            </button>
-            <span className="text-slate-300">·</span>
-            <button
-              type="button"
-              onClick={() => {
-                if (onViewDocuments) {
-                  onViewDocuments(request);
-                } else {
-                  setIsDocsOpen(true);
-                }
-              }}
-              className="hover:text-[#0FA3B1] font-medium cursor-pointer transition-colors flex items-center gap-1"
-            >
-              <FileText className="size-3" />
-              <span>View Documents</span>
-            </button>
-          </div>
-        </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (onViewDocuments) {
+                onViewDocuments(request);
+              } else {
+                setIsDocsOpen(true);
+              }
+            }}
+            className="flex h-8.5 items-center gap-1 rounded-lg border border-slate-200/90 dark:border-white/10 px-2.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer transition-colors"
+            title="View movement documents"
+          >
+            <FileText className="size-3.5" />
+            <span>Docs</span>
+          </button>
 
-        {/* Subtle Perforated Receipt Bottom Edge */}
-        <div className="relative -mx-4.5 -mb-4.5 mt-2.5 overflow-hidden h-2.5 bg-transparent flex justify-between items-end px-0.5 pointer-events-none">
-          {Array.from({ length: 22 }).map((_, i) => (
-            <div key={i} className="size-2 rounded-full bg-slate-100 -mb-1 shrink-0" />
-          ))}
+          <button
+            type="button"
+            onClick={() => onSelectRequest(request)}
+            className="flex h-8.5 items-center rounded-lg px-2 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white cursor-pointer transition-colors"
+          >
+            Details
+          </button>
         </div>
       </div>
 

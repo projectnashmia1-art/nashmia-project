@@ -74,9 +74,9 @@ export function BuyersListView({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+    <div className="overflow-hidden rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] shadow-2xs">
       {/* Mobile Cards (Visible below md) */}
-      <div className="md:hidden divide-y divide-slate-100">
+      <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
         {buyers.map((buyer) => {
           const initials = getAvatarInitials(buyer.name);
           const flag = getCountryFlag(buyer.countryCode);
@@ -84,40 +84,47 @@ export function BuyersListView({
             <div
               key={buyer.id}
               onClick={() => onSelectBuyer(buyer)}
-              className="p-4 space-y-3 hover:bg-slate-50/80 active:bg-slate-100/60 transition-colors cursor-pointer"
+              className="p-4 space-y-3 bg-white dark:bg-[#111318] hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="relative flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-[#6A80A9]/20 to-[#C7D5BF]/30 font-bold text-[#0FA3B1] text-xs shadow-2xs">
+                  <div className="relative flex size-11 shrink-0 items-center justify-center rounded-xl bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 font-bold text-white dark:text-zinc-100 text-xs">
                     {initials}
-                    <span className="absolute -bottom-1 -right-1 text-xs" title={buyer.country}>
+                    <span
+                      className="absolute -bottom-1 -right-1 flex size-5 items-center justify-center rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161922] text-[10px]"
+                      title={buyer.country}
+                    >
                       {flag}
                     </span>
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-bold text-slate-900 truncate">
+                      <span className="text-sm font-bold text-slate-950 dark:text-zinc-100 truncate">
                         {buyer.name}
                       </span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                      <span className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
                         {buyer.code}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 truncate">{buyer.company}</p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                      {buyer.company}
+                    </p>
                   </div>
                 </div>
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0",
+                    "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0",
                     buyer.status === "Active"
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
-                      : "bg-slate-100 text-slate-600 border border-slate-200",
+                      ? "bg-white dark:bg-[#161922] text-slate-950 dark:text-zinc-100 border-slate-200 dark:border-white/10"
+                      : "bg-white dark:bg-[#161922] text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-white/10",
                   )}
                 >
                   <span
                     className={cn(
                       "size-1.5 rounded-full",
-                      buyer.status === "Active" ? "bg-emerald-500" : "bg-slate-400",
+                      buyer.status === "Active"
+                        ? "bg-emerald-500"
+                        : "bg-slate-400 dark:bg-zinc-500",
                     )}
                   />
                   {buyer.status}
@@ -125,27 +132,27 @@ export function BuyersListView({
               </div>
 
               {/* Quick details chips */}
-              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1">
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-zinc-300 pt-1">
                 <div className="flex items-center gap-1.5 truncate">
-                  <Globe className="size-3 text-slate-400 shrink-0" />
+                  <Globe className="size-3 text-slate-400 dark:text-zinc-500 shrink-0" />
                   <span className="truncate">{buyer.defaultPort || buyer.country}</span>
                 </div>
-                <div className="flex items-center gap-1.5 truncate">
-                  <Container className="size-3 text-slate-400 shrink-0" />
+                <div className="flex items-center gap-1.5 truncate tabular-nums">
+                  <Container className="size-3 text-slate-400 dark:text-zinc-500 shrink-0" />
                   <span>{buyer.activeShipmentsCount} active units</span>
                 </div>
               </div>
 
               {/* Contact actions & Quick links */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/[0.06] gap-2">
                 <div className="flex items-center gap-2">
                   {buyer.email && (
                     <button
                       type="button"
                       onClick={(e) => copyToClipboard(buyer.email, "Email", e)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100 px-2 py-1 rounded-md"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-1 rounded-md"
                     >
-                      <Mail className="size-3" />
+                      <Mail className="size-3 text-slate-400 dark:text-zinc-500" />
                       <span className="max-w-[120px] truncate">{buyer.email}</span>
                     </button>
                   )}
@@ -157,12 +164,12 @@ export function BuyersListView({
                       e.stopPropagation();
                       onEditBuyer(buyer);
                     }}
-                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                    className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white"
                     title="Edit Buyer"
                   >
                     <Edit2 className="size-3.5" />
                   </button>
-                  <ArrowRight className="size-4 text-slate-400" />
+                  <ArrowRight className="size-4 text-slate-400 dark:text-zinc-500" />
                 </div>
               </div>
             </div>
@@ -174,7 +181,7 @@ export function BuyersListView({
       <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <tr className="border-b border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
               <th className="py-3.5 pl-6 pr-4">Buyer Account</th>
               <th className="px-4 py-3.5">Company Entity</th>
               <th className="px-4 py-3.5">Country & Port</th>
@@ -186,7 +193,7 @@ export function BuyersListView({
               <th className="py-3.5 pl-4 pr-6 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
             {buyers.map((buyer) => {
               const initials = getAvatarInitials(buyer.name);
               const flag = getCountryFlag(buyer.countryCode);
@@ -197,17 +204,17 @@ export function BuyersListView({
                 <tr
                   key={buyer.id}
                   onClick={() => onSelectBuyer(buyer)}
-                  className="group cursor-pointer transition-colors duration-150 hover:bg-slate-50/80"
+                  className="group cursor-pointer transition-colors duration-150 hover:bg-slate-50/70 dark:hover:bg-white/[0.04]"
                 >
                   {/* Buyer Avatar & Name */}
                   <td className="py-3.5 pl-6 pr-4">
                     <div className="flex items-center gap-3">
                       <div className="relative">
-                        <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-[#C7E8E8] bg-[#E8F5F6] text-xs font-bold text-[#0FA3B1] shadow-2xs group-hover:scale-105 transition-transform">
+                        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-xs font-bold text-white dark:text-zinc-100 transition-transform group-hover:scale-105">
                           {initials}
                         </div>
                         <span
-                          className="absolute -bottom-1 -right-1 text-[10px] drop-shadow-2xs"
+                          className="absolute -bottom-1 -right-1 text-[10px]"
                           title={buyer.country}
                         >
                           {flag}
@@ -215,14 +222,14 @@ export function BuyersListView({
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <p className="font-bold text-[13.5px] text-slate-900 group-hover:text-[#0FA3B1] transition-colors truncate">
+                          <p className="font-bold text-[13.5px] text-slate-950 dark:text-zinc-100 transition-colors truncate">
                             {buyer.name}
                           </p>
-                          <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-500">
+                          <span className="rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
                             {buyer.code}
                           </span>
                         </div>
-                        <p className="text-[11.5px] text-slate-400 truncate mt-0.5">
+                        <p className="text-[11.5px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">
                           {buyer.company}
                         </p>
                       </div>
@@ -231,12 +238,12 @@ export function BuyersListView({
 
                   {/* Company */}
                   <td className="px-4 py-3.5">
-                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800">
-                      <Building2 className="size-3.5 text-slate-400 shrink-0" />
+                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-zinc-200">
+                      <Building2 className="size-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
                       <span className="truncate max-w-[160px]">{buyer.company}</span>
                     </div>
                     {buyer.taxId && (
-                      <p className="font-mono text-[10.5px] text-slate-400 truncate mt-0.5">
+                      <p className="font-mono text-[10.5px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">
                         {buyer.taxId}
                       </p>
                     )}
@@ -244,22 +251,22 @@ export function BuyersListView({
 
                   {/* Country */}
                   <td className="px-4 py-3.5">
-                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800">
+                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-zinc-200">
                       <span>{flag}</span>
                       <span>{buyer.country}</span>
                     </div>
-                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                    <p className="text-[11px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">
                       {buyer.preferredPort || "Main Port"}
                     </p>
                   </td>
 
                   {/* Contact Person */}
                   <td className="px-4 py-3.5">
-                    <p className="text-[13px] font-semibold text-slate-900">
+                    <p className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100">
                       {buyer.contactPerson}
                     </p>
                     {buyer.contactRole && (
-                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      <p className="text-[11px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">
                         {buyer.contactRole}
                       </p>
                     )}
@@ -271,14 +278,14 @@ export function BuyersListView({
                       type="button"
                       onClick={(e) => copyToClipboard(buyer.email, "Email", e)}
                       title="Click to copy email"
-                      className="group/btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                      className="group/btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors"
                     >
-                      <Mail className="size-3.5 text-slate-400 group-hover/btn:text-[#0FA3B1]" />
+                      <Mail className="size-3.5 text-slate-400 dark:text-zinc-500 group-hover/btn:text-slate-950 dark:group-hover/btn:text-white" />
                       <span className="max-w-[140px] truncate">{buyer.email}</span>
                       {isEmailCopied ? (
-                        <Check className="size-3 text-emerald-600" />
+                        <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
                       ) : (
-                        <Copy className="size-3 opacity-0 group-hover/btn:opacity-100 text-slate-400 transition-opacity" />
+                        <Copy className="size-3 opacity-0 group-hover/btn:opacity-100 text-slate-400 dark:text-zinc-500 transition-opacity" />
                       )}
                     </button>
                   </td>
@@ -289,14 +296,14 @@ export function BuyersListView({
                       type="button"
                       onClick={(e) => copyToClipboard(buyer.phone, "Phone", e)}
                       title="Click to copy phone"
-                      className="group/btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[12px] text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                      className="group/btn inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[12px] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors"
                     >
-                      <Phone className="size-3.5 text-slate-400 group-hover/btn:text-[#0FA3B1]" />
+                      <Phone className="size-3.5 text-slate-400 dark:text-zinc-500 group-hover/btn:text-slate-950 dark:group-hover/btn:text-white" />
                       <span className="whitespace-nowrap">{buyer.phone}</span>
                       {isPhoneCopied ? (
-                        <Check className="size-3 text-emerald-600" />
+                        <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
                       ) : (
-                        <Copy className="size-3 opacity-0 group-hover/btn:opacity-100 text-slate-400 transition-opacity" />
+                        <Copy className="size-3 opacity-0 group-hover/btn:opacity-100 text-slate-400 dark:text-zinc-500 transition-opacity" />
                       )}
                     </button>
                   </td>
@@ -305,16 +312,18 @@ export function BuyersListView({
                   <td className="px-4 py-3.5 text-center">
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold transition-colors",
+                        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold tabular-nums transition-colors",
                         buyer.activeMovements > 0
-                          ? "bg-slate-100 text-slate-900 border border-slate-200"
-                          : "text-slate-400",
+                          ? "bg-white dark:bg-[#161922] text-slate-950 dark:text-zinc-100 border border-slate-200 dark:border-white/10"
+                          : "text-slate-400 dark:text-zinc-500",
                       )}
                     >
                       <Container
                         className={cn(
                           "size-3.5",
-                          buyer.activeMovements > 0 ? "text-[#0FA3B1]" : "text-slate-300",
+                          buyer.activeMovements > 0
+                            ? "text-slate-950 dark:text-zinc-100"
+                            : "text-slate-300 dark:text-zinc-600",
                         )}
                       />
                       <span>{buyer.activeMovements}</span>
@@ -325,18 +334,18 @@ export function BuyersListView({
                   <td className="px-4 py-3.5 text-center">
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold border",
+                        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[11px] font-semibold border bg-white dark:bg-[#161922]",
                         buyer.status === "Active"
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "border-slate-200 bg-slate-100 text-slate-600",
+                          ? "border-slate-200 dark:border-white/10 text-slate-950 dark:text-zinc-100"
+                          : "border-slate-200 dark:border-white/10 text-slate-500 dark:text-zinc-400",
                       )}
                     >
                       <span
                         className={cn(
                           "size-1.5 rounded-full",
                           buyer.status === "Active"
-                            ? "bg-emerald-500 animate-pulse"
-                            : "bg-slate-400",
+                            ? "bg-emerald-500"
+                            : "bg-slate-400 dark:bg-zinc-500",
                         )}
                       />
                       {buyer.status}
@@ -349,54 +358,54 @@ export function BuyersListView({
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                          className="grid size-8 place-items-center rounded-lg text-slate-400 dark:text-zinc-500 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors"
                         >
                           <MoreHorizontal className="size-4" />
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent
                         align="end"
-                        className="w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                        className="w-48 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl"
                       >
-                        <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                           {buyer.name}
                         </DropdownMenuLabel>
                         <DropdownMenuItem
                           onClick={() => onSelectBuyer(buyer)}
-                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                         >
-                          <Eye className="size-3.5 text-[#0FA3B1]" />
+                          <Eye className="size-3.5 text-slate-900 dark:text-zinc-200" />
                           <span>View Details</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={() => onEditBuyer(buyer)}
-                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                         >
-                          <Edit2 className="size-3.5 text-slate-500" />
+                          <Edit2 className="size-3.5 text-slate-500 dark:text-zinc-400" />
                           <span>Edit Buyer</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild>
                           <Link
                             to="/new-booking"
-                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                           >
-                            <Plus className="size-3.5 text-emerald-600" />
+                            <Plus className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                             <span>New Booking</span>
                           </Link>
                         </DropdownMenuItem>
-                        <DropdownMenuSeparator className="my-1 bg-slate-100" />
+                        <DropdownMenuSeparator className="my-1 bg-slate-100 dark:bg-white/10" />
                         <DropdownMenuItem
                           onClick={() => onToggleArchive(buyer.id)}
-                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                         >
                           {buyer.status === "Active" ? (
                             <>
-                              <Archive className="size-3.5 text-amber-600" />
+                              <Archive className="size-3.5 text-amber-600 dark:text-amber-400" />
                               <span>Archive Buyer</span>
                             </>
                           ) : (
                             <>
-                              <ArchiveRestore className="size-3.5 text-emerald-600" />
+                              <ArchiveRestore className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                               <span>Restore Buyer</span>
                             </>
                           )}

@@ -1,6 +1,16 @@
+import { lazy, Suspense } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppLayout } from "@/components/nashmia/AppLayout";
-import { RateCardsPage } from "@/components/nashmia/rate-cards/RateCardsPage";
+import {
+  DirectorySummaryStripSkeleton,
+  DirectoryTableSkeleton,
+} from "@/components/nashmia/skeletons/DirectorySkeletons";
+
+const RateCardsPage = lazy(() =>
+  import("@/components/nashmia/rate-cards/RateCardsPage").then((m) => ({
+    default: m.RateCardsPage,
+  })),
+);
 
 const title = "Commercial Rate Cards | Nashmia Industries Logistics Platform";
 const description =
@@ -20,8 +30,19 @@ export const Route = createFileRoute("/rate-cards")({
 
 function RateCardsRoute() {
   return (
-    <AppLayout bg="bg-white">
-      {({ onOpenMobileMenu }) => <RateCardsPage onOpenMobileMenu={onOpenMobileMenu} />}
+    <AppLayout bg="bg-white dark:bg-[#090B0E]">
+      {({ onOpenMobileMenu }) => (
+        <Suspense
+          fallback={
+            <div className="space-y-6 p-4 sm:p-6">
+              <DirectorySummaryStripSkeleton />
+              <DirectoryTableSkeleton rows={6} />
+            </div>
+          }
+        >
+          <RateCardsPage onOpenMobileMenu={onOpenMobileMenu} />
+        </Suspense>
+      )}
     </AppLayout>
   );
 }

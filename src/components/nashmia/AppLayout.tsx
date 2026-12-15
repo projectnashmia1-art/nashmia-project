@@ -1,15 +1,19 @@
 import { useState, useEffect, lazy, Suspense, type ReactNode } from "react";
-import { AppSidebar, MobileSidebar } from "@/components/nashmia/AppSidebar";
-import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
+import { AppSidebar } from "@/components/nashmia/AppSidebar";
 import { PageTransition } from "@/components/common/PageTransition";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
+import type { DrawerTab } from "@/components/nashmia/movements/MovementLifecycleDrawer";
+import type { FullBookingRecord } from "@/lib/supabase-services";
 
-const MovementLifecycleDrawer = lazy(() =>
-  import("@/components/nashmia/movements/MovementLifecycleDrawer").then((m) => ({
-    default: m.MovementLifecycleDrawer,
-  })),
-);
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadMovementLifecycleDrawer = () =>
+  import("@/components/nashmia/movements/MovementLifecycleDrawer").then((mod) => ({
+    default: mod.MovementLifecycleDrawer,
+  }));
+
+const MovementLifecycleDrawer = lazy(loadMovementLifecycleDrawer);
 
 export interface AppLayoutProps {
   children: ReactNode | ((props: { onOpenMobileMenu: () => void }) => ReactNode);
@@ -20,85 +24,91 @@ export interface AppLayoutProps {
 
 export function AppLayout({
   children,
-  bg = "bg-white",
+  bg = "bg-white dark:bg-[#090B0E]",
   maxWidth = "max-w-[1520px]",
-  mainClassName = "px-4 pb-20 pt-6 sm:px-6 sm:pt-8 lg:pb-12 lg:pr-8",
+  mainClassName = "px-4 pb-20 pt-6 sm:px-6 sm:pt-8 lg:px-8 lg:pb-12",
 }: AppLayoutProps) {
-  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const queryClient = useQueryClient();
 
   // Global Movement Lifecycle Drawer in-place state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerRef, setDrawerRef] = useState<string | null>(null);
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
-  const [drawerTab, setDrawerTab] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
+  const [drawerInitialBooking, setDrawerInitialBooking] = useState<
+    FullBookingRecord | Record<string, unknown> | null
+  >(null);
 
   useEffect(() => {
     const handleOpenMovement = (e: Event) => {
-      const detail = (e as CustomEvent<{
-        movementNumber?: string;
-        reference?: string;
-        bookingReference?: string;
-        bookingId?: string;
-        defaultTab?: string;
-        tab?: string;
-        isDocument?: boolean;
-      }>).detail;
+      const detail = (
+        e as CustomEvent<{
+          movementNumber?: string;
+          reference?: string;
+          bookingReference?: string;
+          bookingId?: string;
+          defaultTab?: DrawerTab;
+          tab?: DrawerTab;
+          isDocument?: boolean;
+          booking?: FullBookingRecord | Record<string, unknown>;
+        }>
+      ).detail;
 
       if (!detail) return;
       const ref =
-        detail.movementNumber ||
-        detail.reference ||
-        detail.bookingReference ||
-        detail.bookingId;
+        detail.movementNumber || detail.reference || detail.bookingReference || detail.bookingId;
 
       if (ref && ref.trim()) {
         const cleanRef = ref.trim().toUpperCase();
         setDrawerRef(cleanRef);
         setDrawerBookingId(detail.bookingId || null);
         setDrawerTab(detail.defaultTab || detail.tab || (detail.isDocument ? "documents" : null));
+        setDrawerInitialBooking(detail.booking || null);
         setDrawerOpen(true);
       }
     };
 
     window.addEventListener("nashmia_open_movement_drawer", handleOpenMovement);
-    return () => window.removeEventListener("nashmia_open_movement_drawer", handleOpenMovement);
+    const cancelPreload = scheduleIdlePreload(
+      "MovementLifecycleDrawer",
+      loadMovementLifecycleDrawer,
+      250,
+    );
+    return () => {
+      window.removeEventListener("nashmia_open_movement_drawer", handleOpenMovement);
+      cancelPreload();
+    };
   }, []);
 
   return (
     <div
       className={cn(
-        "relative w-full min-w-full max-w-full min-h-screen min-h-[100dvh] m-0 p-0 overflow-x-hidden",
+        "relative w-full min-w-full max-w-full min-h-screen min-h-[100dvh] m-0 p-0 overflow-x-clip",
         bg,
       )}
     >
       <div className="env-light" aria-hidden />
 
-      {/* Navigation Sidebars - isolated stacking context, fixed, stable & instant */}
-      <AppSidebar collapsed={collapsed} onToggle={toggleCollapsed} />
-      <MobileSidebar open={mobileNavOpen} onOpenChange={setMobileNavOpen} />
+      {/* Minimal White Rail + Slide-Over Navigation Drawer */}
+      <AppSidebar open={navOpen} onOpenChange={setNavOpen} />
 
-      <main
-        className={cn(
-          "relative z-0 min-h-screen min-h-[100dvh] w-full min-w-0 max-w-full overflow-x-hidden transition-[padding-left] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] lg:pl-[var(--offset)]",
-          mainClassName,
-        )}
-        style={
-          {
-            "--offset": collapsed ? "72px" : "260px",
-            willChange: "padding-left",
-          } as React.CSSProperties
-        }
-      >
-        <div className={cn("mx-auto w-full min-w-0 max-w-full", maxWidth)}>
-          <PageTransition>
-            {typeof children === "function"
-              ? children({ onOpenMobileMenu: () => setMobileNavOpen(true) })
-              : children}
-          </PageTransition>
-        </div>
-      </main>
+      <div className="w-full min-w-0 max-w-full lg:pl-[60px]">
+        <main
+          className={cn(
+            "relative z-0 min-h-screen min-h-[100dvh] w-full min-w-0 max-w-full overflow-x-clip",
+            mainClassName,
+          )}
+        >
+          <div className={cn("mx-auto w-full min-w-0 max-w-full", maxWidth)}>
+            <PageTransition>
+              {typeof children === "function"
+                ? children({ onOpenMobileMenu: () => setNavOpen(true) })
+                : children}
+            </PageTransition>
+          </div>
+        </main>
+      </div>
 
       {/* Global In-Place Movement Drawer: opens seamlessly across all pages without navigation */}
       {drawerOpen && drawerRef && (
@@ -109,10 +119,12 @@ export function AppLayout({
               setDrawerOpen(false);
               setDrawerRef(null);
               setDrawerTab(null);
+              setDrawerInitialBooking(null);
             }}
             initialReference={drawerRef}
             bookingId={drawerBookingId}
-            defaultTab={drawerTab as any}
+            initialBooking={drawerInitialBooking}
+            defaultTab={drawerTab ?? undefined}
             onMovementUpdated={() => {
               void queryClient.invalidateQueries({ queryKey: ["dashboard-bookings"] });
               void queryClient.invalidateQueries({ queryKey: ["movements"] });

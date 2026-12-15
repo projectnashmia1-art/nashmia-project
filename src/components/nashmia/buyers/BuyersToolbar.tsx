@@ -9,7 +9,6 @@ import {
   List,
   RotateCcw,
   Search,
-  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -112,17 +111,17 @@ export function BuyersToolbar({
   return (
     <div className="space-y-3">
       {/* Main Search & Filter Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03),0_8px_20px_-6px_rgba(0,0,0,0.04)] lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
         {/* LEFT: Spotlight Search Input */}
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
           <input
             ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search by buyer name, company, contact person, or account code..."
-            className="h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-11 pr-20 text-[13.5px] text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:border-[#0FA3B1] focus:bg-white focus:shadow-[0_0_0_3px_rgba(15,163,177,0.12)] focus:outline-none"
+            className="h-10 w-full rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] pl-10 pr-20 text-[13.5px] text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-colors focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:outline-none"
           />
 
           <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
@@ -131,12 +130,12 @@ export function BuyersToolbar({
                 type="button"
                 onClick={() => onSearchChange("")}
                 aria-label="Clear search input"
-                className="rounded-full p-1 text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-700"
+                className="rounded-full p-1 text-slate-400 dark:text-zinc-500 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-950 dark:hover:text-white"
               >
                 <X className="size-3.5" />
               </button>
             ) : (
-              <kbd className="pointer-events-none hidden items-center gap-0.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-400 shadow-2xs sm:inline-flex">
+              <kbd className="pointer-events-none hidden items-center gap-0.5 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-400 dark:text-zinc-500 sm:inline-flex">
                 ⌘ K
               </kbd>
             )}
@@ -151,13 +150,20 @@ export function BuyersToolbar({
               <button
                 type="button"
                 className={cn(
-                  "inline-flex h-[42px] items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition-all duration-200",
+                  "inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-[13px] font-semibold transition-colors",
                   selectedCountry !== "all"
-                    ? "border-[#0FA3B1]/40 bg-[#E8F5F6] text-[#0FA3B1]"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50",
+                    ? "border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950"
+                    : "border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06]",
                 )}
               >
-                <Globe2 className="size-3.5 text-slate-400" />
+                <Globe2
+                  className={cn(
+                    "size-3.5",
+                    selectedCountry !== "all"
+                      ? "text-white dark:text-slate-950"
+                      : "text-slate-400 dark:text-zinc-400",
+                  )}
+                />
                 <span className="max-w-[120px] truncate">
                   {selectedCountry === "all" ? "Country" : selectedCountry}
                 </span>
@@ -166,28 +172,32 @@ export function BuyersToolbar({
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+              className="w-56 rounded-2xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl"
             >
-              <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                 Filter by Country
               </DropdownMenuLabel>
               <DropdownMenuItem
                 onClick={() => onCountryChange("all")}
-                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
               >
                 <span>All Countries</span>
-                {selectedCountry === "all" && <Check className="size-4 text-[#0FA3B1]" />}
+                {selectedCountry === "all" && (
+                  <Check className="size-4 text-slate-900 dark:text-white" />
+                )}
               </DropdownMenuItem>
-              <DropdownMenuSeparator className="my-1 bg-slate-100" />
+              <DropdownMenuSeparator className="my-1 bg-slate-100 dark:bg-white/10" />
               <div className="max-h-56 overflow-y-auto">
                 {COUNTRY_FILTER_OPTIONS.filter((c) => c !== "All Countries").map((c) => (
                   <DropdownMenuItem
                     key={c}
                     onClick={() => onCountryChange(c)}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                   >
                     <span>{c}</span>
-                    {selectedCountry === c && <Check className="size-4 text-[#0FA3B1]" />}
+                    {selectedCountry === c && (
+                      <Check className="size-4 text-slate-900 dark:text-white" />
+                    )}
                   </DropdownMenuItem>
                 ))}
               </div>
@@ -200,51 +210,64 @@ export function BuyersToolbar({
               <button
                 type="button"
                 className={cn(
-                  "inline-flex h-[42px] items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition-all duration-200",
+                  "inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-[13px] font-semibold transition-colors",
                   selectedStatus !== "all"
-                    ? "border-[#0FA3B1]/40 bg-[#E8F5F6] text-[#0FA3B1]"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50",
+                    ? "border-slate-950 bg-slate-950 text-white dark:border-white dark:bg-white dark:text-slate-950"
+                    : "border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06]",
                 )}
               >
-                <Filter className="size-3.5 text-slate-400" />
+                <Filter
+                  className={cn(
+                    "size-3.5",
+                    selectedStatus !== "all"
+                      ? "text-white dark:text-slate-950"
+                      : "text-slate-400 dark:text-zinc-400",
+                  )}
+                />
                 <span>{selectedStatus === "all" ? "Status" : selectedStatus}</span>
                 <ChevronDown className="size-3.5 opacity-60" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="w-48 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+              className="w-48 rounded-2xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl"
             >
-              <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                 Filter by Status
               </DropdownMenuLabel>
               <DropdownMenuItem
                 onClick={() => onStatusChange("all")}
-                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
               >
                 <span>All Statuses</span>
-                {selectedStatus === "all" && <Check className="size-4 text-[#0FA3B1]" />}
+                {selectedStatus === "all" && (
+                  <Check className="size-4 text-slate-900 dark:text-white" />
+                )}
               </DropdownMenuItem>
-              <DropdownMenuSeparator className="my-1 bg-slate-100" />
+              <DropdownMenuSeparator className="my-1 bg-slate-100 dark:bg-white/10" />
               <DropdownMenuItem
                 onClick={() => onStatusChange("Active")}
-                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
               >
                 <div className="flex items-center gap-2">
                   <span className="size-2 rounded-full bg-emerald-500" />
                   <span>Active</span>
                 </div>
-                {selectedStatus === "Active" && <Check className="size-4 text-[#0FA3B1]" />}
+                {selectedStatus === "Active" && (
+                  <Check className="size-4 text-slate-900 dark:text-white" />
+                )}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => onStatusChange("Inactive")}
-                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
               >
                 <div className="flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-slate-400" />
+                  <span className="size-2 rounded-full bg-slate-400 dark:bg-zinc-500" />
                   <span>Inactive</span>
                 </div>
-                {selectedStatus === "Inactive" && <Check className="size-4 text-[#0FA3B1]" />}
+                {selectedStatus === "Inactive" && (
+                  <Check className="size-4 text-slate-900 dark:text-white" />
+                )}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -254,28 +277,30 @@ export function BuyersToolbar({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex h-[42px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-slate-700 transition-all duration-200 hover:border-slate-300 hover:bg-slate-50"
+                className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 text-[13px] font-semibold text-slate-700 dark:text-zinc-200 transition-colors hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06]"
               >
-                <ArrowUpDown className="size-3.5 text-slate-400" />
+                <ArrowUpDown className="size-3.5 text-slate-400 dark:text-zinc-400" />
                 <span className="hidden sm:inline">{currentSortLabel}</span>
                 <ChevronDown className="size-3.5 opacity-60" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+              className="w-56 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl"
             >
-              <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                 Sort Buyers By
               </DropdownMenuLabel>
               {SORT_OPTIONS.map((opt) => (
                 <DropdownMenuItem
                   key={opt.value}
                   onClick={() => onSortChange(opt.value)}
-                  className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                 >
                   <span>{opt.label}</span>
-                  {sortBy === opt.value && <Check className="size-4 text-[#0FA3B1]" />}
+                  {sortBy === opt.value && (
+                    <Check className="size-4 text-slate-950 dark:text-white" />
+                  )}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -286,7 +311,7 @@ export function BuyersToolbar({
             <button
               type="button"
               onClick={onResetFilters}
-              className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] font-semibold text-slate-600 shadow-sm transition-all hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-[12.5px] font-semibold text-slate-600 dark:text-zinc-300 transition-colors hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white"
             >
               <RotateCcw className="size-3.5" />
               <span>Clear</span>
@@ -294,19 +319,19 @@ export function BuyersToolbar({
           )}
 
           {/* Divider */}
-          <div className="mx-0.5 hidden h-6 w-px bg-slate-200 sm:block" />
+          <div className="mx-0.5 hidden h-6 w-px bg-slate-200 dark:bg-white/10 sm:block" />
 
           {/* View Control: Grid View (Default) vs List View */}
-          <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-1 shadow-2xs">
+          <div className="flex items-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] p-1">
             <button
               type="button"
               onClick={() => onViewModeChange("grid")}
               aria-label="Switch to Grid View"
               className={cn(
-                "grid size-8 place-items-center rounded-lg transition-all duration-200",
+                "grid size-8 place-items-center rounded-md transition-colors",
                 viewMode === "grid"
-                  ? "bg-[#0FA3B1] text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-800",
+                  ? "bg-slate-950 text-white dark:bg-white dark:text-slate-950"
+                  : "text-slate-400 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white",
               )}
             >
               <LayoutGrid className="size-4" />
@@ -316,10 +341,10 @@ export function BuyersToolbar({
               onClick={() => onViewModeChange("list")}
               aria-label="Switch to List View"
               className={cn(
-                "grid size-8 place-items-center rounded-lg transition-all duration-200",
+                "grid size-8 place-items-center rounded-md transition-colors",
                 viewMode === "list"
-                  ? "bg-[#0FA3B1] text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-800",
+                  ? "bg-slate-950 text-white dark:bg-white dark:text-slate-950"
+                  : "text-slate-400 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white",
               )}
             >
               <List className="size-4" />
@@ -330,7 +355,7 @@ export function BuyersToolbar({
 
       {/* Quick Filter Chips Row */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <span className="text-[11.5px] font-semibold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-1 shrink-0">
           Quick Filters:
         </span>
         {quickFilters.map((qf) => (
@@ -339,10 +364,10 @@ export function BuyersToolbar({
             type="button"
             onClick={qf.onClick}
             className={cn(
-              "whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-all shrink-0",
+              "whitespace-nowrap rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-colors shrink-0",
               qf.active
-                ? "bg-[#0FA3B1] text-white shadow-sm"
-                : "border border-slate-200/80 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50",
+                ? "bg-slate-950 text-white dark:bg-white dark:text-slate-950"
+                : "border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-600 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white",
             )}
           >
             {qf.label}

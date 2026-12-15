@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, lazy, Suspense } from "react";
 import {
   Folder,
   FileText,
@@ -38,11 +38,6 @@ import {
 import { DocumentsSummaryStrip } from "./DocumentsSummaryStrip";
 import { PillPagination } from "../common/PillPagination";
 import { LifecycleDropdownSelect } from "../common/LifecycleDropdownSelect";
-import { FileDetailsDrawer } from "./FileDetailsDrawer";
-import { ShareDocumentModal } from "./ShareDocumentModal";
-import { UploadDocumentModal } from "./UploadDocumentModal";
-import { DocumentPreviewDialog } from "./DocumentPreviewDialog";
-import { ManualReviewLinkModal } from "./ManualReviewLinkModal";
 import { FileThumbnailIcon, MinimalDocumentIcon } from "./FileThumbnailIcon";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -52,10 +47,31 @@ import {
   INITIAL_FILES,
   getSavedDocuments,
   saveDriveDocument,
+  mergeDriveDocumentsBatch,
   removeDriveDocument,
   type DriveFile,
   type DriveFolder,
 } from "./documents-data";
+
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadFileDetailsDrawer = () =>
+  import("./FileDetailsDrawer").then((m) => ({ default: m.FileDetailsDrawer }));
+const loadShareDocumentModal = () =>
+  import("./ShareDocumentModal").then((m) => ({ default: m.ShareDocumentModal }));
+const loadUploadDocumentModal = () =>
+  import("./UploadDocumentModal").then((m) => ({ default: m.UploadDocumentModal }));
+const loadDocumentPreviewDialog = () =>
+  import("./DocumentPreviewDialog").then((m) => ({ default: m.DocumentPreviewDialog }));
+const loadManualReviewLinkModal = () =>
+  import("./ManualReviewLinkModal").then((m) => ({ default: m.ManualReviewLinkModal }));
+
+const FileDetailsDrawer = lazy(loadFileDetailsDrawer);
+const ShareDocumentModal = lazy(loadShareDocumentModal);
+const UploadDocumentModal = lazy(loadUploadDocumentModal);
+const DocumentPreviewDialog = lazy(loadDocumentPreviewDialog);
+const ManualReviewLinkModal = lazy(loadManualReviewLinkModal);
+import { getOriginalDocumentBlob, triggerBrowserFileDownload } from "@/lib/client-document-store";
 
 interface DocumentsPageProps {
   onOpenMobileMenu?: () => void;
@@ -96,6 +112,17 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
 
   // Modals & Drawers
   const [detailsDrawerOpen, setDetailsDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    const cleanups = [
+      scheduleIdlePreload("FileDetailsDrawer", loadFileDetailsDrawer, 250),
+      scheduleIdlePreload("DocumentPreviewDialog", loadDocumentPreviewDialog, 340),
+      scheduleIdlePreload("UploadDocumentModal", loadUploadDocumentModal, 440),
+      scheduleIdlePreload("ShareDocumentModal", loadShareDocumentModal, 540),
+      scheduleIdlePreload("ManualReviewLinkModal", loadManualReviewLinkModal, 640),
+    ];
+    return () => cleanups.forEach((fn) => fn());
+  }, []);
   const [activeItemForDetails, setActiveItemForDetails] = useState<{
     file: DriveFile | null;
     folder: DriveFolder | null;
@@ -408,15 +435,35 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
     }
   };
 
-  const handleDownloadFile = (file: DriveFile) => {
+  const handleDownloadFile = async (file: DriveFile) => {
+    const filename = file.metadata?.originalFilename || file.metadata?.fileName || file.name;
+
+    // 0. Check local client IndexedDB for authentic original binary file
+    try {
+      const localOriginal =
+        (file.id ? await getOriginalDocumentBlob(file.id) : null) ||
+        (file.metadata?.storagePath
+          ? await getOriginalDocumentBlob(file.metadata.storagePath)
+          : null) ||
+        (await getOriginalDocumentBlob(file.name));
+
+      if (localOriginal && localOriginal.blob) {
+        triggerBrowserFileDownload(localOriginal.blob, localOriginal.filename || filename);
+        toast.success(`Downloading original file: ${filename}`);
+        return;
+      }
+    } catch (err) {
+      console.warn("[DocumentsPage] IndexedDB retrieval notice:", err);
+    }
+
     // 1. If file has a storagePath in Supabase Storage, use secure authorized download proxy
     if (file.metadata?.storagePath) {
       const a = document.createElement("a");
       const orgParam = organizationId
         ? `&organizationId=${encodeURIComponent(organizationId)}`
         : "";
-      a.href = `/api/documents/download?path=${encodeURIComponent(file.metadata.storagePath)}${orgParam}`;
-      a.download = file.metadata?.originalFilename || file.metadata?.fileName || file.name;
+      a.href = `/api/documents/download?path=${encodeURIComponent(file.metadata.storagePath)}${orgParam}&download=true`;
+      a.download = filename;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
@@ -430,7 +477,6 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
     const msgId = file.metadata?.gmailMessageId || file.metadata?.emailMessageId;
     const attId = (file.metadata as Record<string, unknown>)?.attachmentId as string | undefined;
     if (msgId && attId) {
-      const filename = file.metadata?.originalFilename || file.metadata?.fileName || file.name;
       const downloadEndpoint = `/api/gmail/attachment?messageId=${encodeURIComponent(msgId)}&attachmentId=${encodeURIComponent(attId)}&filename=${encodeURIComponent(filename)}&mimeType=${encodeURIComponent(file.metadata?.fileFormat || "application/octet-stream")}`;
       const a = document.createElement("a");
       a.href = downloadEndpoint;
@@ -452,8 +498,12 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
       !downloadUrl.startsWith("https://drive.nashmia.com")
     ) {
       const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = file.metadata?.originalFilename || file.metadata?.fileName || file.name;
+      const finalUrl =
+        downloadUrl.includes("/api/documents/download") && !downloadUrl.includes("download=true")
+          ? `${downloadUrl}&download=true`
+          : downloadUrl;
+      a.href = finalUrl;
+      a.download = filename;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
@@ -463,13 +513,13 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
       return;
     }
 
-    // 4. Fallback for any record: download official real PDF via secure proxy
+    // 4. Fallback for any record: download official real document via secure proxy
     const mov =
       file.metadata?.movementNumber || file.metadata?.movementReferenceNumber || "general";
     const sPath = `movements/${mov}/${file.name}`;
     const a = document.createElement("a");
     a.href = `/api/documents/download?path=${encodeURIComponent(sPath)}&download=true`;
-    a.download = file.metadata?.originalFilename || file.metadata?.fileName || file.name;
+    a.download = filename;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     document.body.appendChild(a);
@@ -594,7 +644,15 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
     const initialDocs = getSavedDocuments();
     setFiles(initialDocs);
 
+    let isSyncing = false;
+
     const syncFromServer = () => {
+      // Avoid starting the same background sync multiple times
+      if (isSyncing) return;
+      // Do not poll if the tab is currently hidden/inactive
+      if (typeof document !== "undefined" && document.hidden) return;
+
+      isSyncing = true;
       const headers: Record<string, string> = {};
       if (organizationId) {
         headers["x-organization-id"] = organizationId;
@@ -603,50 +661,27 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
         ? `/api/documents?organizationId=${encodeURIComponent(organizationId)}`
         : "/api/documents";
 
-      fetch(fetchUrl, { headers })
+      fetch(fetchUrl, { headers, signal: AbortSignal.timeout(8000) })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data && Array.isArray(data.files) && data.files.length > 0) {
-            const currentLocal = getSavedDocuments();
-            const currentMap = new Map(currentLocal.map((f) => [f.id, f]));
-            let hasNewOrUpdated = false;
-
-            for (const serverFile of data.files) {
-              const existing = currentMap.get(serverFile.id);
-              if (!existing) {
-                saveDriveDocument(serverFile);
-                hasNewOrUpdated = true;
-              } else if (
-                (!existing.url && serverFile.url) ||
-                (!existing.metadata?.fileUrl && serverFile.metadata?.fileUrl) ||
-                (serverFile.metadata?.uploadStatus &&
-                  serverFile.metadata?.uploadStatus !== existing.metadata?.uploadStatus)
-              ) {
-                const merged: DriveFile = {
-                  ...existing,
-                  ...serverFile,
-                  metadata: {
-                    ...existing.metadata,
-                    ...serverFile.metadata,
-                  },
-                };
-                saveDriveDocument(merged);
-                hasNewOrUpdated = true;
-              }
-            }
-            if (hasNewOrUpdated) {
-              setFiles(getSavedDocuments());
+            const { files: mergedFiles, changed } = mergeDriveDocumentsBatch(data.files);
+            if (changed) {
+              setFiles(mergedFiles);
             }
           }
         })
         .catch(() => {
           // Silently use client documents
+        })
+        .finally(() => {
+          isSyncing = false;
         });
     };
 
     syncFromServer();
-    // Continuous background sync interval so incoming documents appear without requiring manual page refresh
-    const pollInterval = setInterval(syncFromServer, 4000);
+    // Realtime + custom events push updates immediately; 30s fallback interval when tab is visible
+    const pollInterval = setInterval(syncFromServer, 30000);
 
     const handleDocumentSaved = (e: Event) => {
       const customEvent = e as CustomEvent<DriveFile>;
@@ -703,53 +738,25 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
     return <MinimalDocumentIcon file={file} size="md" />;
   };
 
-  // Helper to render Type Pill Badge matching design
+  // Helper to render Type Tag (Minimal UI crisp bordered label)
   const renderTypePill = (type?: string | null) => {
     const val = type || "Other";
     if (val === "Cut-Off" || val === "Cut-Off Notice") {
       return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#E8F8F0] text-[#10B981]">
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-medium border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 whitespace-nowrap">
           Cut-Off
         </span>
       );
     }
     if (val === "BL" || val === "Bill of Lading") {
       return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F4EFFE] text-[#9333EA]">
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-medium border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-900 dark:text-zinc-100 whitespace-nowrap">
           BL
         </span>
       );
     }
-    if (val === "Booking Confirmation") {
-      return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#E0F2FE] text-[#0284C7]">
-          Booking Confirmation
-        </span>
-      );
-    }
-    if (val === "Shipping Instructions") {
-      return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FEF3C7] text-[#D97706]">
-          Shipping Instructions
-        </span>
-      );
-    }
-    if (val === "Invoice") {
-      return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#EBF7FC] text-[#0284C7]">
-          Invoice
-        </span>
-      );
-    }
-    if (val === "Packing List") {
-      return (
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#E8F8F0] text-[#10B981]">
-          Packing List
-        </span>
-      );
-    }
     return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F1F5F9] text-[#64748B]">
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-medium border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-300 whitespace-nowrap">
         {val}
       </span>
     );
@@ -757,7 +764,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
 
   return (
     <div className="w-full space-y-6 font-sans">
-      {/* 1. TOP HEADER SECTION (Styled in harmony with SuppliersHeader) */}
+      {/* 1. TOP HEADER SECTION (Minimal Black UI matching Suppliers & Buyers) */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         {/* Left side: Mobile button + Eyebrow + Title + Subtitle */}
         <div className="flex items-start gap-3.5">
@@ -766,7 +773,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Toggle navigation menu"
-              className="mt-1 grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-2xs transition-all hover:bg-slate-50 lg:hidden"
+              className="mt-1 grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 shadow-2xs transition-all hover:bg-slate-50 dark:hover:bg-white/[0.06] lg:hidden cursor-pointer"
             >
               <Menu className="size-5" />
             </button>
@@ -774,15 +781,15 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
 
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
-                <Folder className="size-3 text-[#2563EB]" />
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-900 dark:text-zinc-200">
+                <Folder className="size-3 text-slate-800 dark:text-zinc-300" />
                 Document Center
               </span>
             </div>
-            <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-900 leading-tight">
+            <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-slate-950 dark:text-zinc-100 leading-tight">
               Documents
             </h1>
-            <p className="max-w-2xl text-[13.5px] text-slate-500 font-normal">
+            <p className="max-w-2xl text-[13.5px] text-slate-500 dark:text-zinc-400 font-normal">
               Manage and track all your shipping documents, cut-offs, and bills of lading in one
               place.
             </p>
@@ -794,7 +801,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
           <button
             type="button"
             onClick={() => setUploadModalOpen(true)}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] px-5 text-sm font-semibold text-white shadow-[0_2px_10px_rgba(37,99,235,0.25)] transition-all hover:-translate-y-0.5 active:translate-y-0"
+            className="inline-flex h-11 items-center gap-2 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 px-5 text-sm font-semibold text-white dark:text-slate-950 shadow-[0_2px_10px_rgba(15,23,42,0.18)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.4)] transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer whitespace-nowrap"
           >
             <Plus className="size-4" />
             <span>Upload Document</span>
@@ -802,7 +809,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
         </div>
       </header>
 
-      {/* 2. SUMMARY KPI CARDS STRIP (SAME DESIGN AS SUPPLIERS PAGE) */}
+      {/* 2. SUMMARY KPI CARDS STRIP */}
       <DocumentsSummaryStrip
         totalCount={totalCount}
         cutoffCount={cutoffCount}
@@ -816,13 +823,13 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
         }}
       />
 
-      {/* 2. MAIN CARD: FILTERS + TABLE + PAGINATION */}
-      <div className="bg-white rounded-[22px] sm:rounded-[26px] border border-slate-200/80 shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04)] p-4 sm:p-6 lg:p-7 space-y-6">
-        {/* Top Filter Controls Row matching design */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* 3. MAIN CARD: FILTERS + TABLE + PAGINATION */}
+      <div className="bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/90 dark:border-white/10 shadow-2xs p-4 sm:p-6 lg:p-7 space-y-5">
+        {/* Top Filter Controls Row */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           {/* Search Input on Left */}
           <div className="relative flex-1 min-w-0 sm:min-w-[240px] max-w-md">
-            <Search className="size-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <Search className="size-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 pointer-events-none" />
             <input
               type="text"
               placeholder="Search by document name, movement, forwarder..."
@@ -831,12 +838,12 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full h-10 pl-9 pr-3.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+              className="w-full h-10 pl-9 pr-3.5 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 transition-all"
             />
           </div>
 
           {/* Filter Selectors on Right */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-end gap-2.5 sm:gap-3">
             {/* Movement Filter */}
             <LifecycleDropdownSelect
               label="Movement"
@@ -851,7 +858,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
               ]}
               placeholder="All Movements"
               size="sm"
-              activeColor="blue"
+              activeColor="slate"
               triggerClassName="h-9 min-w-[130px]"
             />
 
@@ -875,7 +882,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
               ]}
               placeholder="All Types"
               size="sm"
-              activeColor="blue"
+              activeColor="slate"
               triggerClassName="h-9 min-w-[125px]"
             />
 
@@ -893,7 +900,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
               ]}
               placeholder="All Forwarders"
               size="sm"
-              activeColor="blue"
+              activeColor="slate"
               triggerClassName="h-9 min-w-[135px]"
             />
 
@@ -913,76 +920,80 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
               ]}
               placeholder="All Status"
               size="sm"
-              activeColor="blue"
+              activeColor="slate"
               triggerClassName="h-9 min-w-[115px]"
             />
 
             {/* Date Range Filter */}
             <div className="flex flex-col gap-0.5">
-              <label className="text-[11.5px] font-medium text-slate-500 flex items-center gap-1">
+              <label className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 flex items-center gap-1">
                 Date Range
               </label>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs cursor-pointer"
+                    className="h-9 px-3 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-xl text-xs font-medium text-slate-800 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 focus:border-slate-950 dark:focus:border-white/30 cursor-pointer"
                   >
-                    <Calendar className="size-3.5 text-slate-400" />
+                    <Calendar className="size-3.5 text-slate-400 dark:text-zinc-500" />
                     <span>{dateRangeFilter === "all" ? "From - To" : dateRangeFilter}</span>
-                    <ChevronDown className="size-3 text-slate-400 ml-0.5 opacity-60" />
+                    <ChevronDown className="size-3 text-slate-400 dark:text-zinc-500 ml-0.5 opacity-60" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
-                  className="w-48 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs"
+                  className="w-48 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl dark:shadow-[0_18px_40px_rgba(0,0,0,0.65)] text-xs"
                 >
                   <DropdownMenuItem
                     onClick={() => setDateRangeFilter("all")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] focus:bg-slate-100 dark:focus:bg-white/[0.06]"
                   >
                     <span>All Time</span>
-                    {dateRangeFilter === "all" && <Check className="size-4 text-blue-600" />}
+                    {dateRangeFilter === "all" && (
+                      <Check className="size-4 text-slate-950 dark:text-zinc-100" />
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setDateRangeFilter("Today")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] focus:bg-slate-100 dark:focus:bg-white/[0.06]"
                   >
                     <span>Today</span>
-                    {dateRangeFilter === "Today" && <Check className="size-4 text-blue-600" />}
+                    {dateRangeFilter === "Today" && (
+                      <Check className="size-4 text-slate-950 dark:text-zinc-100" />
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setDateRangeFilter("Last 7 Days")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] focus:bg-slate-100 dark:focus:bg-white/[0.06]"
                   >
                     <span>Last 7 Days</span>
                     {dateRangeFilter === "Last 7 Days" && (
-                      <Check className="size-4 text-blue-600" />
+                      <Check className="size-4 text-slate-950 dark:text-zinc-100" />
                     )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setDateRangeFilter("Last 30 Days")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] focus:bg-slate-100 dark:focus:bg-white/[0.06]"
                   >
                     <span>Last 30 Days</span>
                     {dateRangeFilter === "Last 30 Days" && (
-                      <Check className="size-4 text-blue-600" />
+                      <Check className="size-4 text-slate-950 dark:text-zinc-100" />
                     )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setDateRangeFilter("September 2025")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] focus:bg-slate-100 dark:focus:bg-white/[0.06]"
                   >
                     <span>September 2025</span>
                     {dateRangeFilter === "September 2025" && (
-                      <Check className="size-4 text-blue-600" />
+                      <Check className="size-4 text-slate-950 dark:text-zinc-100" />
                     )}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
 
-            {/* Settings Button */}
+            {/* Reset Filters Button */}
             <div className="flex flex-col justify-end">
               <button
                 type="button"
@@ -999,7 +1010,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                   toast.info("Filters reset to default");
                 }}
                 title="Reset / Toggle Filters"
-                className="h-9 w-9 flex items-center justify-center border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 transition-colors"
+                className="h-9 w-9 flex items-center justify-center border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] rounded-xl text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="size-4" />
               </button>
@@ -1009,8 +1020,8 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
 
         {/* Selected Items Banner if rows are checked */}
         {selectedFileIds.size > 0 && (
-          <div className="flex items-center justify-between px-4 py-2 bg-blue-50/70 border border-blue-200/80 rounded-xl text-xs text-blue-900">
-            <span className="font-medium">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-zinc-100">
+            <span className="font-semibold tabular-nums">
               {selectedFileIds.size} document{selectedFileIds.size > 1 ? "s" : ""} selected
             </span>
             <div className="flex items-center gap-2">
@@ -1019,14 +1030,14 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                 onClick={() => {
                   toast.success(`Downloading ${selectedFileIds.size} selected documents`);
                 }}
-                className="px-2.5 py-1 bg-white border border-blue-200 rounded-lg text-blue-700 hover:bg-blue-50 font-medium transition-colors"
+                className="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 rounded-lg text-white dark:text-slate-950 font-semibold transition-colors cursor-pointer"
               >
                 Download Selected
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedFileIds(new Set())}
-                className="px-2 py-1 text-slate-500 hover:text-slate-700 transition-colors"
+                className="px-2.5 py-1.5 text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-white font-medium transition-colors cursor-pointer"
               >
                 Clear
               </button>
@@ -1038,90 +1049,90 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
         <div className="overflow-x-auto -mx-4 sm:-mx-6 lg:-mx-7 px-4 sm:px-6 lg:px-7">
           <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left text-xs">
             <thead>
-              <tr className="bg-[#ECEEF1] text-[#5E6778]">
+              <tr className="bg-white dark:bg-[#161922] text-[11.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
                 {/* Select All Checkbox */}
-                <th className="rounded-l-2xl w-12 pl-6 pr-3 py-3.5">
+                <th className="rounded-l-xl border-y border-l border-slate-200/80 dark:border-white/10 w-12 pl-5 pr-3 py-3">
                   <input
                     type="checkbox"
                     checked={areAllCurrentSelected}
                     onChange={handleSelectAllToggle}
-                    className="size-4 rounded border-slate-300 text-[#2563EB] focus:ring-blue-500 cursor-pointer"
+                    className="size-4 rounded border-slate-300 dark:border-white/20 accent-slate-950 dark:accent-white text-slate-950 dark:text-white focus:ring-slate-950 dark:focus:ring-white/20 cursor-pointer"
                   />
                 </th>
 
                 {/* Document Column */}
                 <th
                   onClick={() => handleSortToggle("document")}
-                  className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778] cursor-pointer select-none"
+                  className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3 cursor-pointer select-none hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Document</span>
-                    <ChevronsUpDown className="size-3.5 text-slate-400" />
+                    <ChevronsUpDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Movement Column */}
                 <th
                   onClick={() => handleSortToggle("movement")}
-                  className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778] cursor-pointer select-none"
+                  className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3 cursor-pointer select-none hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Movement</span>
-                    <ChevronsUpDown className="size-3.5 text-slate-400" />
+                    <ChevronsUpDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Document Type Column */}
                 <th
                   onClick={() => handleSortToggle("documentType")}
-                  className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778] cursor-pointer select-none"
+                  className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3 cursor-pointer select-none hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Document Type</span>
-                    <ChevronsUpDown className="size-3.5 text-slate-400" />
+                    <ChevronsUpDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Forwarder Column */}
                 <th
                   onClick={() => handleSortToggle("forwarder")}
-                  className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778] cursor-pointer select-none"
+                  className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3 cursor-pointer select-none hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Forwarder</span>
-                    <ChevronsUpDown className="size-3.5 text-slate-400" />
+                    <ChevronsUpDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Type Badge Column */}
-                <th className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778]">
+                <th className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3">
                   <div className="flex items-center gap-1">
                     <span>Type</span>
-                    <ChevronDown className="size-3 text-slate-400" />
+                    <ChevronDown className="size-3 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Received Date Column */}
                 <th
                   onClick={() => handleSortToggle("receivedDate")}
-                  className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778] cursor-pointer select-none"
+                  className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3 cursor-pointer select-none hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
                 >
                   <div className="flex items-center gap-1.5">
                     <span>Received Date</span>
-                    <ChevronsUpDown className="size-3.5 text-slate-400" />
+                    <ChevronsUpDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Status Column */}
-                <th className="px-4 py-3.5 text-[13px] font-medium text-[#5E6778]">
+                <th className="border-y border-slate-200/80 dark:border-white/10 px-4 py-3">
                   <div className="flex items-center gap-1">
                     <span>Status</span>
-                    <ChevronDown className="size-3 text-slate-400" />
+                    <ChevronDown className="size-3 text-slate-400 dark:text-zinc-500" />
                   </div>
                 </th>
 
                 {/* Actions Column */}
-                <th className="rounded-r-2xl pr-6 pl-4 py-3.5 text-right text-[13px] font-medium text-[#5E6778] w-28">
+                <th className="rounded-r-xl border-y border-r border-slate-200/80 dark:border-white/10 pr-5 pl-4 py-3 text-right w-24">
                   Actions
                 </th>
               </tr>
@@ -1130,7 +1141,10 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
             <tbody>
               {paginatedFiles.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-14 text-center text-slate-400 text-sm">
+                  <td
+                    colSpan={9}
+                    className="py-14 text-center text-slate-400 dark:text-zinc-500 text-sm"
+                  >
                     No documents found matching the filter criteria.
                   </td>
                 </tr>
@@ -1190,22 +1204,24 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                     <tr
                       key={file.id}
                       onClick={() => handleSelectRow(file.id)}
-                      className={`group cursor-pointer border-b border-[#F0F2F5] transition-colors last:border-b-0 hover:bg-[#F8FAFC] ${
-                        isSelected ? "bg-blue-50/40" : ""
+                      className={`group cursor-pointer border-b border-slate-100 dark:border-white/[0.06] transition-colors last:border-b-0 hover:bg-slate-50/70 dark:hover:bg-white/[0.04] ${
+                        isSelected
+                          ? "bg-slate-100/70 dark:bg-white/[0.06]"
+                          : "bg-white dark:bg-transparent"
                       }`}
                     >
                       {/* Checkbox */}
-                      <td className="w-12 pl-6 pr-3 py-4.5" onClick={(e) => e.stopPropagation()}>
+                      <td className="w-12 pl-5 pr-3 py-4" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => handleSelectRow(file.id)}
-                          className="size-4 rounded border-slate-300 text-[#2563EB] focus:ring-blue-500 cursor-pointer"
+                          className="size-4 rounded border-slate-300 dark:border-white/20 accent-slate-950 dark:accent-white text-slate-950 dark:text-white focus:ring-slate-950 dark:focus:ring-white/20 cursor-pointer"
                         />
                       </td>
 
                       {/* Document Name & File Type / Size */}
-                      <td className="px-4 py-4.5">
+                      <td className="px-4 py-4">
                         <div className="flex items-center gap-3">
                           {renderDocumentBadge(file)}
                           <div className="flex flex-col min-w-0">
@@ -1215,7 +1231,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                 e.stopPropagation();
                                 handlePreviewFile(file);
                               }}
-                              className="font-medium text-[13.5px] text-slate-900 truncate max-w-[220px] hover:text-blue-600 transition-colors text-left cursor-pointer"
+                              className="font-semibold text-[13.5px] text-slate-950 dark:text-zinc-100 truncate max-w-[220px] hover:underline transition-colors text-left cursor-pointer"
                               title={file.name}
                             >
                               {file.name}
@@ -1223,13 +1239,13 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                             {file.metadata?.originalFilename &&
                             file.metadata.originalFilename !== file.name ? (
                               <span
-                                className="text-[10.5px] text-slate-400 font-mono truncate max-w-[220px]"
+                                className="text-[10.5px] text-slate-400 dark:text-zinc-500 font-mono truncate max-w-[220px]"
                                 title={`Original filename: ${file.metadata.originalFilename}`}
                               >
                                 Orig: {file.metadata.originalFilename}
                               </span>
                             ) : null}
-                            <span className="text-[11.5px] text-slate-400 font-normal">
+                            <span className="text-[11.5px] text-slate-400 dark:text-zinc-500 font-normal tabular-nums">
                               {fileFormat} &bull; {file.fileSize}
                             </span>
                           </div>
@@ -1237,7 +1253,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                       </td>
 
                       {/* Movement Reference Number */}
-                      <td className="px-4 py-4.5">
+                      <td className="px-4 py-4">
                         <div className="flex flex-col">
                           {movement !== "—" &&
                           movement !== "UNASSIGNED" &&
@@ -1250,7 +1266,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                 setCurrentPage(1);
                                 toast.info(`Filtered documents for Movement ${movement}`);
                               }}
-                              className="text-left font-medium text-[13px] text-slate-900 hover:text-blue-600 font-mono transition-colors cursor-pointer"
+                              className="text-left font-semibold text-[13px] text-slate-950 dark:text-zinc-100 hover:underline font-mono tabular-nums transition-colors cursor-pointer"
                               title={`Filter by Movement ${movement}`}
                             >
                               {movement}
@@ -1263,39 +1279,43 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                 setManualReviewDoc(file);
                                 setManualReviewModalOpen(true);
                               }}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100/80 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer transition-all shadow-2xs w-fit"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100/80 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 text-xs font-semibold cursor-pointer transition-all w-fit"
                               title="Click to link this document to a movement"
                             >
-                              <LinkIcon className="size-3 text-amber-600" />
+                              <LinkIcon className="size-3 text-amber-600 dark:text-amber-400" />
                               <span>Link Movement</span>
                             </button>
                           )}
-                          <span className="text-[11.5px] text-slate-500 font-normal">{vessel}</span>
+                          <span className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-normal">
+                            {vessel}
+                          </span>
                         </div>
                       </td>
 
                       {/* Document Type */}
-                      <td className="px-4 py-4.5">
+                      <td className="px-4 py-4">
                         <div className="flex items-center gap-2">
-                          <div className="size-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                          <div className="size-6 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-300 flex items-center justify-center shrink-0">
                             <FileText className="size-3.5" />
                           </div>
-                          <span className="text-slate-800 text-[13px] font-medium">{docType}</span>
+                          <span className="text-slate-800 dark:text-zinc-200 text-[13px] font-medium">
+                            {docType}
+                          </span>
                         </div>
                       </td>
 
                       {/* Forwarder */}
-                      <td className="px-4 py-4.5">
+                      <td className="px-4 py-4">
                         <div className="flex items-center gap-2.5">
-                          <div className="size-7 rounded-full bg-[#1E293B] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                          <div className="size-7 rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100 flex items-center justify-center text-[10px] font-bold shrink-0">
                             {avatarLetter}
                           </div>
                           <div className="flex flex-col min-w-0">
-                            <span className="font-medium text-[13px] text-slate-900 truncate max-w-[150px]">
+                            <span className="font-medium text-[13px] text-slate-950 dark:text-zinc-100 truncate max-w-[150px]">
                               {forwarder}
                             </span>
                             <span
-                              className="text-[11.5px] text-slate-500 font-normal truncate max-w-[150px]"
+                              className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-normal truncate max-w-[150px]"
                               title={email}
                             >
                               {email}
@@ -1304,44 +1324,47 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                         </div>
                       </td>
 
-                      {/* Type Pill */}
-                      <td className="px-4 py-4.5">{renderTypePill(typeTag)}</td>
+                      {/* Type Badge */}
+                      <td className="px-4 py-4">{renderTypePill(typeTag)}</td>
 
                       {/* Received Date */}
-                      <td className="px-4 py-4.5">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-[13px] text-slate-900">{dateStr}</span>
-                          <span className="text-[11.5px] text-slate-400 font-normal">
+                      <td className="px-4 py-4">
+                        <div className="flex flex-col tabular-nums">
+                          <span className="font-medium text-[13px] text-slate-900 dark:text-zinc-200">
+                            {dateStr}
+                          </span>
+                          <span className="text-[11.5px] text-slate-400 dark:text-zinc-500 font-normal">
                             {timeStr}
                           </span>
                         </div>
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-4.5">
+                      <td className="px-4 py-4">
                         {file.metadata?.isUnassigned || status === "Unassigned" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/60">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-amber-50/80 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 whitespace-nowrap">
                             Unassigned
                           </span>
                         ) : status === "Saved to Supabase Storage" ||
                           status === "Stored in Supabase" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                            <Check className="size-3 text-emerald-600" /> Stored in Supabase
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-emerald-50/70 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 whitespace-nowrap">
+                            <Check className="size-3 text-emerald-600 dark:text-emerald-400" />{" "}
+                            Stored in Supabase
                           </span>
                         ) : status === "Metadata Saved" ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-white dark:bg-[#161922] text-slate-800 dark:text-zinc-200 border border-slate-200 dark:border-white/10 whitespace-nowrap">
                             Metadata Saved
                           </span>
                         ) : status === "Needs Review" ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/60">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-rose-50/80 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/30 whitespace-nowrap">
                             Needs Review
                           </span>
                         ) : status === "Processed" ? (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-emerald-50/70 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 whitespace-nowrap">
                             {status}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/60">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-amber-50/80 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 whitespace-nowrap">
                             {status}
                           </span>
                         )}
@@ -1349,7 +1372,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
 
                       {/* Actions */}
                       <td
-                        className="pr-6 pl-4 py-4.5 text-right"
+                        className="pr-5 pl-4 py-4 text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-end">
@@ -1359,18 +1382,21 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                 type="button"
                                 title="Actions"
                                 aria-label="Row actions"
-                                className="p-1.5 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                                className="p-1.5 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                               >
                                 <MoreVertical className="size-4" />
                               </button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52 text-xs">
+                            <DropdownMenuContent
+                              align="end"
+                              className="w-52 text-xs rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] shadow-lg dark:shadow-[0_18px_40px_rgba(0,0,0,0.65)]"
+                            >
                               {(file.url || file.metadata?.fileUrl) && (
                                 <DropdownMenuItem
                                   onClick={() => handleOpenStoredDocument(file)}
-                                  className="gap-2 cursor-pointer font-medium text-blue-700"
+                                  className="gap-2 cursor-pointer font-medium text-slate-950 dark:text-zinc-100 dark:focus:bg-white/[0.06]"
                                 >
-                                  <ExternalLink className="size-3.5 text-blue-600" />
+                                  <ExternalLink className="size-3.5 text-slate-600 dark:text-zinc-400" />
                                   Open Stored Document
                                 </DropdownMenuItem>
                               )}
@@ -1379,9 +1405,9 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                   setManualReviewDoc(file);
                                   setManualReviewModalOpen(true);
                                 }}
-                                className="gap-2 cursor-pointer font-medium text-blue-700"
+                                className="gap-2 cursor-pointer font-medium text-slate-950 dark:text-zinc-100 dark:focus:bg-white/[0.06]"
                               >
-                                <LinkIcon className="size-3.5 text-blue-600" />
+                                <LinkIcon className="size-3.5 text-slate-600 dark:text-zinc-400" />
                                 {file.metadata?.isUnassigned ||
                                 !file.metadata?.movementNumber ||
                                 file.metadata?.movementNumber === "—"
@@ -1390,16 +1416,16 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => handleDownloadFile(file)}
-                                className="gap-2 cursor-pointer"
+                                className="gap-2 cursor-pointer text-slate-700 dark:text-zinc-200 dark:focus:bg-white/[0.06]"
                               >
-                                <Download className="size-3.5 text-slate-500" />
+                                <Download className="size-3.5 text-slate-500 dark:text-zinc-400" />
                                 Download File
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => handlePreviewFile(file)}
-                                className="gap-2 cursor-pointer"
+                                className="gap-2 cursor-pointer text-slate-700 dark:text-zinc-200 dark:focus:bg-white/[0.06]"
                               >
-                                <Eye className="size-3.5 text-slate-500" />
+                                <Eye className="size-3.5 text-slate-500 dark:text-zinc-400" />
                                 Preview Document
                               </DropdownMenuItem>
                               <DropdownMenuItem
@@ -1407,16 +1433,16 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                   setActiveItemForDetails({ file, folder: null });
                                   setDetailsDrawerOpen(true);
                                 }}
-                                className="gap-2 cursor-pointer"
+                                className="gap-2 cursor-pointer text-slate-700 dark:text-zinc-200 dark:focus:bg-white/[0.06]"
                               >
-                                <FileText className="size-3.5 text-slate-500" />
+                                <FileText className="size-3.5 text-slate-500 dark:text-zinc-400" />
                                 View Document Details
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={() => handleShareItem(file)}
-                                className="gap-2 cursor-pointer"
+                                className="gap-2 cursor-pointer text-slate-700 dark:text-zinc-200 dark:focus:bg-white/[0.06]"
                               >
-                                <Share2 className="size-3.5 text-slate-500" />
+                                <Share2 className="size-3.5 text-slate-500 dark:text-zinc-400" />
                                 Share Document
                               </DropdownMenuItem>
                               <DropdownMenuItem
@@ -1426,9 +1452,9 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                   );
                                   toast.success("Link copied to clipboard");
                                 }}
-                                className="gap-2 cursor-pointer"
+                                className="gap-2 cursor-pointer text-slate-700 dark:text-zinc-200 dark:focus:bg-white/[0.06]"
                               >
-                                <LinkIcon className="size-3.5 text-slate-500" />
+                                <LinkIcon className="size-3.5 text-slate-500 dark:text-zinc-400" />
                                 Copy Link
                               </DropdownMenuItem>
                               {file.metadata?.needsReview && (
@@ -1437,16 +1463,16 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
                                     setManualReviewDoc(file);
                                     setManualReviewModalOpen(true);
                                   }}
-                                  className="gap-2 font-medium text-amber-800 bg-amber-50 cursor-pointer"
+                                  className="gap-2 font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 cursor-pointer"
                                 >
-                                  <ShieldCheck className="size-3.5 text-amber-600" />
+                                  <ShieldCheck className="size-3.5 text-amber-600 dark:text-amber-400" />
                                   Review Document
                                 </DropdownMenuItem>
                               )}
-                              <DropdownMenuSeparator />
+                              <DropdownMenuSeparator className="dark:bg-white/10" />
                               <DropdownMenuItem
                                 onClick={() => handleDeleteFile(file.id)}
-                                className="gap-2 text-rose-600 focus:text-rose-600 focus:bg-rose-50 cursor-pointer"
+                                className="gap-2 text-rose-600 dark:text-rose-400 focus:text-rose-600 dark:focus:text-rose-300 focus:bg-rose-50 dark:focus:bg-rose-500/15 cursor-pointer"
                               >
                                 <Trash2 className="size-3.5" />
                                 Move to Trash
@@ -1463,7 +1489,7 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
           </table>
         </div>
 
-        {/* Pill Pagination matching reference */}
+        {/* Pagination */}
         <PillPagination
           currentPage={currentSafePage}
           totalPages={totalPages}
@@ -1471,71 +1497,81 @@ export function DocumentsPage({ onOpenMobileMenu }: DocumentsPageProps) {
           totalItems={sortedFiles.length}
           pageSize={pageSize}
           itemName="documents"
-          className="pt-2 border-t border-slate-100"
+          className="pt-2 border-t border-slate-100 dark:border-white/[0.06]"
         />
       </div>
 
-      {/* 3. MODALS & DRAWERS (Preserved functionality) */}
-      {/* File Details Drawer */}
-      <FileDetailsDrawer
-        file={activeItemForDetails.file}
-        folder={activeItemForDetails.folder}
-        open={detailsDrawerOpen}
-        onClose={() => setDetailsDrawerOpen(false)}
-        onShare={() => {
-          if (activeItemForDetails.file) handleShareItem(activeItemForDetails.file);
-          else if (activeItemForDetails.folder) handleShareItem(activeItemForDetails.folder);
-        }}
-        onReview={(fileToReview) => {
-          setDetailsDrawerOpen(false);
-          setManualReviewDoc(fileToReview);
-          setManualReviewModalOpen(true);
-        }}
-      />
+      {/* 3. MODALS & DRAWERS (Lazy-loaded on demand) */}
+      <Suspense fallback={null}>
+        {detailsDrawerOpen && (
+          <FileDetailsDrawer
+            file={activeItemForDetails.file}
+            folder={activeItemForDetails.folder}
+            open={detailsDrawerOpen}
+            onClose={() => setDetailsDrawerOpen(false)}
+            onShare={() => {
+              if (activeItemForDetails.file) handleShareItem(activeItemForDetails.file);
+              else if (activeItemForDetails.folder) handleShareItem(activeItemForDetails.folder);
+            }}
+            onReview={(fileToReview) => {
+              setDetailsDrawerOpen(false);
+              setManualReviewDoc(fileToReview);
+              setManualReviewModalOpen(true);
+            }}
+          />
+        )}
 
-      {/* Manual Review & Link Modal for Unidentified Documents */}
-      <ManualReviewLinkModal
-        isOpen={manualReviewModalOpen}
-        onClose={() => {
-          setManualReviewModalOpen(false);
-          setManualReviewDoc(null);
-        }}
-        document={manualReviewDoc}
-        onDocumentLinked={(updated) => {
-          const fresh = getSavedDocuments();
-          setFiles(fresh);
-          toast.success(`Document linked to Movement ${updated.metadata?.movementNumber || ""}`, {
-            description: `Classification set to ${updated.metadata?.documentType || "DOCUMENT"}`,
-          });
-        }}
-      />
+        {manualReviewModalOpen && (
+          <ManualReviewLinkModal
+            isOpen={manualReviewModalOpen}
+            onClose={() => {
+              setManualReviewModalOpen(false);
+              setManualReviewDoc(null);
+            }}
+            document={manualReviewDoc}
+            onDocumentLinked={(updated) => {
+              const fresh = getSavedDocuments();
+              setFiles(fresh);
+              toast.success(
+                `Document linked to Movement ${updated.metadata?.movementNumber || ""}`,
+                {
+                  description: `Classification set to ${updated.metadata?.documentType || "DOCUMENT"}`,
+                },
+              );
+            }}
+          />
+        )}
 
-      {/* Share Document Dialog */}
-      <ShareDocumentModal
-        item={shareTargetItem}
-        open={shareModalOpen}
-        onOpenChange={setShareModalOpen}
-      />
+        {shareModalOpen && (
+          <ShareDocumentModal
+            item={shareTargetItem}
+            open={shareModalOpen}
+            onOpenChange={setShareModalOpen}
+          />
+        )}
 
-      {/* Upload Document / Folder Dialog */}
-      <UploadDocumentModal
-        open={uploadModalOpen}
-        onOpenChange={setUploadModalOpen}
-        folders={folders}
-        activeFolderId="folder-design"
-        onAddFile={handleAddFile}
-        onAddFolder={handleAddFolder}
-      />
+        {uploadModalOpen && (
+          <UploadDocumentModal
+            open={uploadModalOpen}
+            onOpenChange={setUploadModalOpen}
+            folders={folders}
+            activeFolderId="folder-design"
+            onAddFile={handleAddFile}
+            onAddFolder={handleAddFolder}
+          />
+        )}
 
-      {/* Document Viewer Dialog */}
-      <DocumentPreviewDialog
-        file={previewFile}
-        open={previewDialogOpen}
-        onOpenChange={setPreviewDialogOpen}
-        onShare={() => {
-          if (previewFile) handleShareItem(previewFile);
-        }}
-      />
+        {previewDialogOpen && (
+          <DocumentPreviewDialog
+            file={previewFile}
+            open={previewDialogOpen}
+            onOpenChange={setPreviewDialogOpen}
+            onShare={() => {
+              if (previewFile) handleShareItem(previewFile);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

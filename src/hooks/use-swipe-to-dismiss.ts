@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 export {
   useVerticalSwipeGesture,
   type VerticalSwipeGestureOptions,
@@ -15,6 +15,12 @@ export interface SwipeToDismissOptions {
   onlyHandle?: boolean; // When true, only dragging via the drag handle triggers dismiss
 }
 
+interface TouchSample {
+  x: number;
+  y: number;
+  time: number;
+}
+
 function isScrollableNode(node: HTMLElement): boolean {
   if (!node || node === document.body || node === document.documentElement) {
     return false;
@@ -24,13 +30,13 @@ function isScrollableNode(node: HTMLElement): boolean {
     const overflowY = style.overflowY;
     const isScrollableType =
       overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
-    return isScrollableType && node.scrollHeight > node.clientHeight + 1;
+    return isScrollableType && node.scrollHeight > node.clientHeight + 2;
   } catch {
     return false;
   }
 }
 
-function hasScrolledParent(target: HTMLElement, boundary: HTMLElement): boolean {
+function hasScrolledParent(target: HTMLElement | null, boundary: HTMLElement): boolean {
   let curr: HTMLElement | null = target;
   while (curr && curr !== boundary && curr !== document.body) {
     if (isScrollableNode(curr) && curr.scrollTop > 1) {
@@ -44,6 +50,14 @@ function hasScrolledParent(target: HTMLElement, boundary: HTMLElement): boolean 
   return false;
 }
 
+function isInteractiveControl(target: HTMLElement): boolean {
+  return Boolean(
+    target.closest(
+      "input, textarea, select, [contenteditable='true'], [role='combobox'], [role='slider'], [role='spinbutton'], [role='listbox'], [role='switch'], button, a, label[for], [data-prevent-swipe]",
+    ),
+  );
+}
+
 export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
   onDismiss,
   direction = "down",
@@ -55,33 +69,68 @@ export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
 }: SwipeToDismissOptions) {
   const elementRef = useRef<T | null>(null);
   const handleRef = useRef<HTMLElement | null>(null);
+  const [elementNode, setElementNode] = useState<T | null>(null);
+
+  const onDismissRef = useRef(onDismiss);
+  const onDragProgressRef = useRef(onDragProgress);
+  onDismissRef.current = onDismiss;
+  onDragProgressRef.current = onDragProgress;
+
   const isDraggingRef = useRef(false);
-  const startPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const lastPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const currentDeltaRef = useRef(0);
+  const startPosRef = useRef<TouchSample | null>(null);
+  const startTargetRef = useRef<HTMLElement | null>(null);
+  const samplesRef = useRef<TouchSample[]>([]);
   const isDirectHandleTouchRef = useRef(false);
+  const isHeaderTouchRef = useRef(false);
   const isEligibleForDragRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
+  const cleanupTimerRef = useRef<number | null>(null);
+
+  const setElementRef = useCallback((node: T | null) => {
+    elementRef.current = node;
+    setElementNode(node);
+  }, []);
+
+  const setHandleRef = useCallback((node: HTMLElement | null) => {
+    handleRef.current = node;
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    if (cleanupTimerRef.current !== null) {
+      window.clearTimeout(cleanupTimerRef.current);
+      cleanupTimerRef.current = null;
+    }
+  }, []);
 
   const resetTransform = useCallback(
     (animate = true) => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
+      clearTimers();
       const el = elementRef.current;
       if (!el) return;
+
+      el.removeAttribute("data-swipe-dismissed");
       if (animate) {
         el.style.transition =
-          "transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out";
+          "transform 230ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out";
+        el.style.transform = "";
+        el.style.opacity = "";
+        cleanupTimerRef.current = window.setTimeout(() => {
+          if (elementRef.current === el) {
+            el.style.transition = "";
+          }
+        }, 235);
       } else {
-        el.style.transition = "none";
+        el.style.transition = "";
+        el.style.transform = "";
+        el.style.opacity = "";
       }
-      el.style.transform = "";
-      currentDeltaRef.current = 0;
-      onDragProgress?.(0);
+      onDragProgressRef.current?.(0);
     },
-    [onDragProgress],
+    [clearTimers],
   );
 
   const applyTransform = useCallback(
@@ -96,30 +145,38 @@ export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
         const targetEl = elementRef.current;
         if (!targetEl) return;
         targetEl.style.transition = "none";
+
+        let clampedDelta = 0;
         if (direction === "down") {
-          const clampedY = Math.max(0, delta);
-          targetEl.style.transform = `translate3d(0, ${clampedY}px, 0)`;
+          clampedDelta = Math.max(0, delta);
+          targetEl.style.transform = `translate3d(0, ${clampedDelta}px, 0)`;
         } else if (direction === "right") {
-          const clampedX = Math.max(0, delta);
-          targetEl.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+          clampedDelta = Math.max(0, delta);
+          targetEl.style.transform = `translate3d(${clampedDelta}px, 0, 0)`;
         } else if (direction === "left") {
-          const clampedX = Math.min(0, delta);
-          targetEl.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+          clampedDelta = Math.min(0, delta);
+          targetEl.style.transform = `translate3d(${clampedDelta}px, 0, 0)`;
         }
-        currentDeltaRef.current = delta;
-        onDragProgress?.(Math.min(1, Math.abs(delta) / 220));
+
+        const dim =
+          direction === "down" ? targetEl.offsetHeight || 420 : targetEl.offsetWidth || 360;
+        const progressScale = Math.min(280, Math.max(150, dim * 0.55));
+        onDragProgressRef.current?.(Math.min(1, Math.abs(clampedDelta) / progressScale));
       });
     },
-    [direction, onDragProgress],
+    [direction],
   );
 
   const triggerDismissAnimation = useCallback(() => {
+    clearTimers();
     const el = elementRef.current;
     if (!el) {
-      onDismiss();
+      onDragProgressRef.current?.(1);
+      onDismissRef.current();
       return;
     }
-    el.style.transition = "transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease-out";
+
+    el.style.transition = "transform 190ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out";
     if (direction === "down") {
       el.style.transform = "translate3d(0, 100%, 0)";
     } else if (direction === "right") {
@@ -127,58 +184,94 @@ export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
     } else if (direction === "left") {
       el.style.transform = "translate3d(-100%, 0, 0)";
     }
-    el.style.opacity = "0.6";
+    el.style.opacity = "0.2";
+    onDragProgressRef.current?.(1);
 
-    setTimeout(() => {
-      onDismiss();
-      if (elementRef.current) {
-        elementRef.current.style.transform = "";
-        elementRef.current.style.transition = "";
-        elementRef.current.style.opacity = "";
+    cleanupTimerRef.current = window.setTimeout(() => {
+      if (elementRef.current === el) {
+        el.setAttribute("data-swipe-dismissed", "true");
       }
-    }, 190);
-  }, [direction, onDismiss]);
+      onDismissRef.current();
+    }, 185);
+  }, [direction, clearTimers]);
 
   useEffect(() => {
-    const el = elementRef.current;
-    if (!el || !enabled) return;
+    const el = elementNode || elementRef.current;
+    if (!el) return;
 
-    const onStart = (clientX: number, clientY: number, target: HTMLElement) => {
-      const isHandle =
+    el.removeAttribute("data-swipe-dismissed");
+    el.style.transform = "";
+    el.style.transition = "";
+    el.style.opacity = "";
+
+    const observer = new MutationObserver(() => {
+      if (el.getAttribute("data-state") === "open") {
+        el.removeAttribute("data-swipe-dismissed");
+        el.style.transform = "";
+        el.style.transition = "";
+        el.style.opacity = "";
+      }
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ["data-state"] });
+
+    if (!enabled) {
+      return () => {
+        observer.disconnect();
+      };
+    }
+
+    const isHandleTarget = (target: HTMLElement | null) => {
+      if (!target) return false;
+      return Boolean(
         handleRef.current?.contains(target) ||
-        Boolean(target.closest("[data-swipe-handle]")) ||
-        Boolean(target.getAttribute("data-swipe-handle"));
-
-      // Prevent accidental dismissal when users interact with form inputs, buttons, sliders, or comboboxes
-      const isInteractiveInput = Boolean(
-        target.closest(
-          "input, textarea, select, [contenteditable='true'], [role='combobox'], [role='slider'], button, a, [data-prevent-swipe]",
-        ),
+        target.closest("[data-swipe-handle]") ||
+        target.getAttribute("data-swipe-handle"),
       );
+    };
 
-      // If user is interacting with an input or form control and did not touch the drag handle, ignore swipe
-      if (isInteractiveInput && !isHandle) {
+    const isHeaderTarget = (target: HTMLElement | null) => {
+      if (!target) return false;
+      return Boolean(target.closest("[data-sheet-header]"));
+    };
+
+    const onStart = (clientX: number, clientY: number, target: HTMLElement | null) => {
+      if (!target) {
         isEligibleForDragRef.current = false;
         return;
       }
 
-      // If onlyHandle mode is enabled, only direct handle touches trigger dismiss
-      if (onlyHandle && !isHandle) {
+      if (target.closest("[data-prevent-swipe]")) {
         isEligibleForDragRef.current = false;
         return;
       }
 
-      // If scrolled down inside any inner scrollable container or modal, forbid drag
+      const isHandle = isHandleTarget(target);
+      const isHeader = isHeaderTarget(target);
+      const isInteractive = isInteractiveControl(target);
+
+      if (isInteractive && !isHandle) {
+        isEligibleForDragRef.current = false;
+        return;
+      }
+
+      if (onlyHandle && !isHandle && !isHeader) {
+        isEligibleForDragRef.current = false;
+        return;
+      }
+
       const isScrolledDown = hasScrolledParent(target, el);
-      if (isScrolledDown && !isHandle) {
+      if (isScrolledDown && !isHandle && direction === "down") {
         isEligibleForDragRef.current = false;
         return;
       }
 
-      isDirectHandleTouchRef.current = Boolean(isHandle);
-      isEligibleForDragRef.current = Boolean(isHandle || !isScrolledDown);
-      startPosRef.current = { x: clientX, y: clientY, time: Date.now() };
-      lastPosRef.current = { x: clientX, y: clientY, time: Date.now() };
+      const now = performance.now();
+      isDirectHandleTouchRef.current = isHandle;
+      isHeaderTouchRef.current = isHeader;
+      isEligibleForDragRef.current = true;
+      startTargetRef.current = target;
+      startPosRef.current = { x: clientX, y: clientY, time: now };
+      samplesRef.current = [{ x: clientX, y: clientY, time: now }];
       isDraggingRef.current = false;
     };
 
@@ -188,75 +281,138 @@ export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
       cancelable: boolean,
       preventDefault: () => void,
     ) => {
-      if (!startPosRef.current) return;
+      if (!startPosRef.current || !isEligibleForDragRef.current) return;
 
+      const now = performance.now();
       const deltaX = clientX - startPosRef.current.x;
       const deltaY = clientY - startPosRef.current.y;
 
-      lastPosRef.current = { x: clientX, y: clientY, time: Date.now() };
+      samplesRef.current.push({ x: clientX, y: clientY, time: now });
+      while (
+        samplesRef.current.length > 2 &&
+        samplesRef.current[0] &&
+        now - samplesRef.current[0].time > 120
+      ) {
+        samplesRef.current.shift();
+      }
 
       if (!isDraggingRef.current) {
+        const absX = Math.abs(deltaX);
+        const absY = Math.abs(deltaY);
+
         if (isDirectHandleTouchRef.current) {
-          // If user touches the drag handle directly, start dragging immediately
-          if (direction === "down" && deltaY > 1) {
+          if (direction === "down" && deltaY > 2 && absY >= absX * 0.85) {
             isDraggingRef.current = true;
-          } else if (direction === "right" && deltaX > 1) {
+          } else if (direction === "right" && deltaX > 2 && absX >= absY * 0.85) {
             isDraggingRef.current = true;
-          } else if (direction === "left" && deltaX < -1) {
+          } else if (direction === "left" && deltaX < -2 && absX >= absY * 0.85) {
             isDraggingRef.current = true;
           }
-        } else if (isEligibleForDragRef.current && el.scrollTop <= 2) {
-          // Body touch drag initialization
-          if (direction === "down") {
-            if (deltaY > 5 && Math.abs(deltaY) > Math.abs(deltaX) * 1.1) {
+        } else if (direction === "down") {
+          if (isHeaderTouchRef.current) {
+            if (deltaY > 4 && absY > absX * 1.1) {
               isDraggingRef.current = true;
+            } else if (deltaY < -6 || (absX > 10 && absX > absY * 1.2)) {
+              isEligibleForDragRef.current = false;
+              return;
             }
-          } else if (direction === "right") {
-            if (deltaX > 5 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
-              isDraggingRef.current = true;
+          } else {
+            if (deltaY < -4 || (absX > 7 && absX > absY * 1.15)) {
+              isEligibleForDragRef.current = false;
+              return;
             }
-          } else if (direction === "left") {
-            if (deltaX < -5 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
-              isDraggingRef.current = true;
+            if (deltaY > 5 && absY > absX * 1.15) {
+              if (!hasScrolledParent(startTargetRef.current, el)) {
+                isDraggingRef.current = true;
+              } else {
+                isEligibleForDragRef.current = false;
+                return;
+              }
             }
+          }
+        } else if (direction === "right") {
+          if (absY > 7 && absY > absX * 1.15) {
+            isEligibleForDragRef.current = false;
+            return;
+          }
+          if (deltaX > 6 && absX > absY * 1.2) {
+            isDraggingRef.current = true;
+          }
+        } else if (direction === "left") {
+          if (absY > 7 && absY > absX * 1.15) {
+            isEligibleForDragRef.current = false;
+            return;
+          }
+          if (deltaX < -6 && absX > absY * 1.2) {
+            isDraggingRef.current = true;
           }
         }
       }
 
       if (isDraggingRef.current) {
-        if (direction === "down" && deltaY > 0) {
-          if (cancelable) preventDefault();
-          const resistance = deltaY > threshold ? 0.88 : 1;
-          applyTransform(deltaY * resistance);
-        } else if (direction === "right" && deltaX > 0) {
-          if (cancelable) preventDefault();
-          applyTransform(deltaX);
-        } else if (direction === "left" && deltaX < 0) {
-          if (cancelable) preventDefault();
-          applyTransform(deltaX);
+        if (cancelable) preventDefault();
+        if (direction === "down") {
+          const positiveY = Math.max(0, deltaY);
+          const effectiveThreshold = Math.min(
+            threshold,
+            Math.max(48, (el.offsetHeight || 400) * 0.25),
+          );
+          const dragged =
+            positiveY > effectiveThreshold
+              ? effectiveThreshold + (positiveY - effectiveThreshold) * 0.9
+              : positiveY;
+          applyTransform(dragged);
+        } else if (direction === "right") {
+          applyTransform(Math.max(0, deltaX));
+        } else if (direction === "left") {
+          applyTransform(Math.min(0, deltaX));
         }
       }
     };
 
-    const onEnd = () => {
-      if (!startPosRef.current || !lastPosRef.current) return;
+    const onEnd = (cancelled = false) => {
+      const samples = samplesRef.current;
+      const start = startPosRef.current;
+      const last = samples[samples.length - 1] ?? start;
 
-      const deltaY = lastPosRef.current.y - startPosRef.current.y;
-      const deltaX = lastPosRef.current.x - startPosRef.current.x;
-      const duration = Math.max(1, lastPosRef.current.time - startPosRef.current.time);
+      if (isDraggingRef.current && start && last && !cancelled) {
+        const deltaY = last.y - start.y;
+        const deltaX = last.x - start.x;
 
-      const velocityY = deltaY / duration;
-      const velocityX = deltaX / duration;
+        let refSample = samples[0] ?? start;
+        for (let i = samples.length - 2; i >= 0; i--) {
+          const sample = samples[i];
+          if (!sample) continue;
+          if (last.time - sample.time >= 20) {
+            refSample = sample;
+            if (last.time - sample.time >= 65) break;
+          }
+        }
+        const dt = Math.max(8, last.time - refSample.time);
+        const velocityY = (last.y - refSample.y) / dt;
+        const velocityX = (last.x - refSample.x) / dt;
 
-      if (isDraggingRef.current) {
         let shouldDismiss = false;
-
         if (direction === "down") {
-          shouldDismiss = deltaY >= threshold || velocityY >= velocityThreshold;
+          const effectiveThreshold = Math.min(
+            threshold,
+            Math.max(48, (el.offsetHeight || 400) * 0.25),
+          );
+          const isPastThreshold = deltaY >= effectiveThreshold;
+          const isFastFlick = velocityY >= velocityThreshold && deltaY > 24;
+          const isStrongCancel = velocityY < -0.3 && deltaY < effectiveThreshold * 1.35;
+          shouldDismiss =
+            (isPastThreshold || isFastFlick) &&
+            !isStrongCancel &&
+            Math.abs(deltaY) > Math.abs(deltaX) * 1.05;
         } else if (direction === "right") {
-          shouldDismiss = deltaX >= threshold || velocityX >= velocityThreshold;
+          const isPastThreshold = deltaX >= threshold;
+          const isFastFlick = velocityX >= velocityThreshold && deltaX > 24;
+          shouldDismiss = (isPastThreshold || isFastFlick) && velocityX > -0.25;
         } else if (direction === "left") {
-          shouldDismiss = deltaX <= -threshold || velocityX <= -velocityThreshold;
+          const isPastThreshold = deltaX <= -threshold;
+          const isFastFlick = velocityX <= -velocityThreshold && deltaX < -24;
+          shouldDismiss = (isPastThreshold || isFastFlick) && velocityX < 0.25;
         }
 
         if (shouldDismiss) {
@@ -264,43 +420,48 @@ export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
         } else {
           resetTransform(true);
         }
+      } else if (isDraggingRef.current) {
+        resetTransform(true);
       }
 
       isDraggingRef.current = false;
       startPosRef.current = null;
-      lastPosRef.current = null;
+      startTargetRef.current = null;
+      samplesRef.current = [];
       isDirectHandleTouchRef.current = false;
+      isHeaderTouchRef.current = false;
       isEligibleForDragRef.current = false;
     };
 
-    // Touch events for mobile
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      onStart(e.touches[0].clientX, e.touches[0].clientY, e.target as HTMLElement);
+      const touch = e.touches[0];
+      if (e.touches.length !== 1 || !touch) return;
+      onStart(touch.clientX, touch.clientY, e.target as HTMLElement | null);
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      onMove(e.touches[0].clientX, e.touches[0].clientY, e.cancelable, () => e.preventDefault());
+      const touch = e.touches[0];
+      if (e.touches.length !== 1 || !touch) return;
+      onMove(touch.clientX, touch.clientY, e.cancelable, () => e.preventDefault());
     };
 
-    const handleTouchEnd = () => {
-      onEnd();
-    };
+    const handleTouchEnd = () => onEnd(false);
+    const handleTouchCancel = () => onEnd(true);
 
-    // Pointer events for mouse/stylus/emulator dragging on handle
     const handlePointerDown = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return; // Touch is handled by touch events
-      const target = e.target as HTMLElement;
-      const isHandle =
-        handleRef.current?.contains(target) || Boolean(target.closest("[data-swipe-handle]"));
-      if (isHandle) {
+      if (e.pointerType === "touch" || e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      if (isHandleTarget(target) || (isHeaderTarget(target) && !isInteractiveControl(target))) {
         onStart(e.clientX, e.clientY, target);
+        if (!isEligibleForDragRef.current) return;
+
         const onPointerMove = (pe: PointerEvent) => {
           onMove(pe.clientX, pe.clientY, pe.cancelable, () => pe.preventDefault());
         };
-        const onPointerUp = () => {
-          onEnd();
+        const onPointerUp = (pe: PointerEvent) => {
+          onEnd(pe.type === "pointercancel");
           window.removeEventListener("pointermove", onPointerMove);
           window.removeEventListener("pointerup", onPointerUp);
           window.removeEventListener("pointercancel", onPointerUp);
@@ -314,33 +475,35 @@ export function useSwipeToDismiss<T extends HTMLElement = HTMLElement>({
     el.addEventListener("touchstart", handleTouchStart, { passive: true });
     el.addEventListener("touchmove", handleTouchMove, { passive: false });
     el.addEventListener("touchend", handleTouchEnd, { passive: true });
-    el.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", handleTouchCancel, { passive: true });
     el.addEventListener("pointerdown", handlePointerDown);
 
     return () => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
+      observer.disconnect();
+      clearTimers();
       el.removeEventListener("touchstart", handleTouchStart);
       el.removeEventListener("touchmove", handleTouchMove);
       el.removeEventListener("touchend", handleTouchEnd);
-      el.removeEventListener("touchcancel", handleTouchEnd);
+      el.removeEventListener("touchcancel", handleTouchCancel);
       el.removeEventListener("pointerdown", handlePointerDown);
     };
   }, [
+    elementNode,
     enabled,
     direction,
     threshold,
     velocityThreshold,
+    onlyHandle,
     applyTransform,
     resetTransform,
     triggerDismissAnimation,
-    onlyHandle,
+    clearTimers,
   ]);
 
   return {
     elementRef,
     handleRef,
+    setElementRef,
+    setHandleRef,
   };
 }

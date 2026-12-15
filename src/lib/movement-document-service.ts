@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { safeUuid } from "@/lib/supabase-services";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
+import { getOriginalDocumentBlob, triggerBrowserFileDownload } from "@/lib/client-document-store";
 
 export interface MovementLinkedDocument {
   id: string;
@@ -275,13 +276,33 @@ export function viewDocumentInNewTab(doc: MovementLinkedDocument): void {
 /**
  * Trigger download for a document
  */
-export function downloadDocumentFile(doc: MovementLinkedDocument): void {
-  const url = doc.downloadUrl || doc.fileUrl;
-  if (!url) return;
+export async function downloadDocumentFile(doc: MovementLinkedDocument): Promise<void> {
+  const filename = doc.documentName || "document.pdf";
+
+  // 0. Check local client IndexedDB for authentic original binary file
+  try {
+    const localOriginal =
+      (doc.id ? await getOriginalDocumentBlob(doc.id) : null) ||
+      (await getOriginalDocumentBlob(filename));
+
+    if (localOriginal && localOriginal.blob) {
+      triggerBrowserFileDownload(localOriginal.blob, localOriginal.filename || filename);
+      return;
+    }
+  } catch (err) {
+    console.warn("[downloadDocumentFile] IndexedDB notice:", err);
+  }
+
+  let url = doc.downloadUrl || doc.fileUrl;
+  if (!url) {
+    url = `/api/documents/download?path=${encodeURIComponent(filename)}&download=true`;
+  } else if (url.includes("/api/documents/download") && !url.includes("download=true")) {
+    url = `${url}&download=true`;
+  }
 
   const a = document.createElement("a");
   a.href = url;
-  a.download = doc.documentName || "document.pdf";
+  a.download = filename;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
   document.body.appendChild(a);

@@ -89,7 +89,7 @@ export function SupabaseStatusIndicator({ className }: SupabaseStatusIndicatorPr
       <PopoverContent
         id="supabase-status-popover"
         align="end"
-        className="glass-apple w-80 rounded-[18px] border border-white/80 p-4 shadow-xl backdrop-blur-2xl"
+        className="glass-apple w-80 rounded-[18px] border border-white/80 dark:border-white/10 p-4 shadow-xl backdrop-blur-2xl"
       >
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between border-b border-border/60 pb-2.5">

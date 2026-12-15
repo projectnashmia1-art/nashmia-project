@@ -58,6 +58,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   fetchDashboardMetricsFromSupabase,
   fetchBookingsFromSupabase,
+  getLocalBookings,
   deduplicateBookings,
   deleteBookingFromSupabase,
   type FullBookingRecord,
@@ -70,8 +71,24 @@ import {
   toDbMovementStatus,
   type LifecycleStage,
 } from "@/lib/movement-lifecycle";
-import { ExcelBookingUploadModal } from "./movements/ExcelBookingUploadModal";
-import { EditMovementModal } from "./movements/EditMovementModal";
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const preloadExcelBookingUploadModal = () =>
+  import("./movements/ExcelBookingUploadModal").then((m) => ({
+    default: m.ExcelBookingUploadModal,
+  }));
+const preloadEditMovementModal = () =>
+  import("./movements/EditMovementModal").then((m) => ({
+    default: m.EditMovementModal,
+  }));
+
+const ExcelBookingUploadModal = lazy(preloadExcelBookingUploadModal);
+const EditMovementModal = lazy(preloadEditMovementModal);
+const InTransitContainer3DCard = lazy(() =>
+  import("./dashboard/InTransitContainer3DCard").then((m) => ({
+    default: m.InTransitContainer3DCard,
+  })),
+);
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   DropdownMenu,
@@ -80,6 +97,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PillPagination } from "./common/PillPagination";
+import { DataLoadingErrorState } from "./common/DataLoadingErrorState";
 import { useNotifications } from "@/lib/notifications-context";
 import {
   KpiGridSkeleton,
@@ -92,19 +110,7 @@ import { NotificationsListSkeleton } from "@/components/nashmia/skeletons/Notifi
 import { GlobalSearch } from "@/components/nashmia/search/GlobalSearch";
 import { NotificationCenterTrigger } from "@/components/nashmia/NotificationCenterTrigger";
 
-const MovementLifecycleDrawer = lazy(() =>
-  import("@/components/nashmia/movements/MovementLifecycleDrawer").then((m) => ({
-    default: m.MovementLifecycleDrawer,
-  })),
-);
-
-const AINotificationCenter = lazy(() =>
-  import("@/components/nashmia/AINotificationCenter").then((m) => ({
-    default: m.AINotificationCenter,
-  })),
-);
-
-const iconMap: Record<string, LucideIcon> = {
+export const iconMap: Record<string, LucideIcon> = {
   Container,
   ClipboardList,
   BadgeCheck,
@@ -129,7 +135,7 @@ const DEFAULT_KPIS = [
   { label: "Delivered", value: "0", trend: "0 completed", icon: "PackageCheck" },
 ];
 
-const DEFAULT_LIFECYCLE = [
+export const DEFAULT_LIFECYCLE = [
   { stage: "Booking Requested", count: 0, state: "future" as const },
   { stage: "Booking Confirmed", count: 0, state: "future" as const },
   { stage: "Cargo Received at Warehouse", count: 0, state: "future" as const },
@@ -151,11 +157,11 @@ interface KpiStyleConfig {
 
 const kpiStyleMap: Record<string, KpiStyleConfig> = {
   Container: {
-    accentColor: "#0FA3B1",
-    iconBg: "bg-[#E8F5F6]",
-    iconColor: "text-[#0FA3B1]",
-    iconBorder: "border-[#C7E8E8]",
-    topBarGradient: "from-[#0FA3B1] to-[#078A99]",
+    accentColor: "#0F172A",
+    iconBg: "bg-slate-100 dark:bg-white/10",
+    iconColor: "text-slate-900 dark:text-zinc-100",
+    iconBorder: "border-slate-200 dark:border-white/15",
+    topBarGradient: "from-slate-900 to-slate-950 dark:from-zinc-200 dark:to-white",
     subtext: "Fleet active in network",
   },
   ClipboardList: {
@@ -200,7 +206,7 @@ const kpiStyleMap: Record<string, KpiStyleConfig> = {
   },
 };
 
-const DEFAULT_ATTENTION = [
+export const DEFAULT_ATTENTION = [
   {
     icon: "ClipboardList",
     label: "Bookings awaiting forwarder quotes",
@@ -445,6 +451,9 @@ interface DashboardDataContextValue {
   metrics: DashboardMetrics;
   bookings: FullBookingRecord[];
   isLoading: boolean;
+  isError?: boolean;
+  error?: unknown;
+  isFetching?: boolean;
   refetch: () => void;
 }
 
@@ -461,6 +470,10 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const bookingsQuery = useQuery({
     queryKey: ["dashboard-bookings", organizationId || "global"],
     queryFn: () => fetchBookingsFromSupabase(userId, { organizationId }),
+    initialData: () => {
+      const local = getLocalBookings();
+      return local.length > 0 ? local : undefined;
+    },
     enabled: true,
     staleTime: 1000 * 60 * 5, // 5m cache freshness ensures instant UI rendering on navigation
     gcTime: 1000 * 60 * 60,
@@ -469,6 +482,9 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const {
     data: bookingsData,
     isLoading: bookingsIsLoading,
+    isError: bookingsIsError,
+    error: bookingsError,
+    isFetching: bookingsIsFetching,
     refetch: bookingsRefetch,
   } = bookingsQuery;
 
@@ -522,7 +538,23 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
                       b.movement_number === rawBooking.movement_number) ||
                     (rawBooking.booking_reference &&
                       b.booking_reference === rawBooking.booking_reference)
-                      ? { ...b, ...rawBooking }
+                      ? {
+                          ...b,
+                          ...rawBooking,
+                          buyer: rawBooking.buyer || b.buyer,
+                          supplier: rawBooking.supplier || b.supplier,
+                          forwarder: rawBooking.forwarder || b.forwarder,
+                          buyer_name:
+                            rawBooking.buyer_name ||
+                            b.buyer_name ||
+                            (rawBooking.buyer as { name?: string })?.name ||
+                            (b.buyer as { name?: string })?.name,
+                          supplier_name:
+                            rawBooking.supplier_name ||
+                            b.supplier_name ||
+                            (rawBooking.supplier as { name?: string })?.name ||
+                            (b.supplier as { name?: string })?.name,
+                        }
                       : b,
                   );
                 }
@@ -626,6 +658,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
     window.addEventListener("nashmia_movement_cutoff_updated", handleImmediateUpdate);
     window.addEventListener("nashmia:cut-off-saved", handleImmediateUpdate);
     window.addEventListener("nashmia:document-saved", handleImmediateUpdate);
+    window.addEventListener("nashmia_movement_updated", handleImmediateUpdate);
     window.addEventListener("nashmia:attachment-saved", handleImmediateUpdate);
     window.addEventListener("supabase_realtime_bookings_change", handleImmediateUpdate);
     window.addEventListener("nashmia_bookings_updated", handleImmediateUpdate);
@@ -642,6 +675,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("nashmia_booking_awarded", handleImmediateUpdate);
       window.removeEventListener("nashmia_booking_status_updated", handleImmediateUpdate);
       window.removeEventListener("nashmia_movement_status_updated", handleImmediateUpdate);
+      window.removeEventListener("nashmia_movement_updated", handleImmediateUpdate);
       window.removeEventListener("nashmia_movement_cutoff_updated", handleImmediateUpdate);
       window.removeEventListener("nashmia:cut-off-saved", handleImmediateUpdate);
       window.removeEventListener("nashmia:document-saved", handleImmediateUpdate);
@@ -664,9 +698,20 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       metrics: liveMetrics,
       bookings: bookingsData || [],
       isLoading: bookingsIsLoading,
+      isError: bookingsIsError,
+      error: bookingsError,
+      isFetching: bookingsIsFetching,
       refetch: () => void bookingsRefetch(),
     }),
-    [liveMetrics, bookingsData, bookingsIsLoading, bookingsRefetch],
+    [
+      liveMetrics,
+      bookingsData,
+      bookingsIsLoading,
+      bookingsIsError,
+      bookingsError,
+      bookingsIsFetching,
+      bookingsRefetch,
+    ],
   );
 
   return (
@@ -702,6 +747,9 @@ export function useDashboardData(): DashboardDataContextValue {
     metrics: fallbackMetrics,
     bookings: fallbackQuery.data || [],
     isLoading: fallbackQuery.isLoading,
+    isError: fallbackQuery.isError,
+    error: fallbackQuery.error,
+    isFetching: fallbackQuery.isFetching,
     refetch: () => {
       void fallbackQuery.refetch();
     },
@@ -725,16 +773,16 @@ export const TopHeader = memo(function TopHeader({
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="Toggle navigation menu"
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200/90 bg-white text-slate-800 shadow-2xs transition-all hover:bg-slate-50 lg:hidden"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-800 dark:text-zinc-200 shadow-2xs transition-all hover:bg-slate-50 dark:hover:bg-white/[0.06] lg:hidden"
           >
             <Menu className="size-5" />
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900 sm:text-[26px] lg:text-[30px] truncate">
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-zinc-100 sm:text-[26px] lg:text-[30px] truncate">
             Good morning, {displayName}
           </h1>
-          <p className="mt-0.5 sm:mt-1 text-[13px] sm:text-[14px] text-slate-500">
+          <p className="mt-0.5 sm:mt-1 text-[13px] sm:text-[14px] text-slate-500 dark:text-zinc-400">
             Here&apos;s what&apos;s happening across your container operations.
           </p>
         </div>
@@ -744,13 +792,13 @@ export const TopHeader = memo(function TopHeader({
         <GlobalSearch variant="dashboard" />
 
         <NotificationCenterTrigger
-          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200/90 bg-white text-slate-700 shadow-2xs transition-all duration-150 hover:bg-slate-50"
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-200 shadow-2xs transition-all duration-150 hover:bg-slate-50 dark:hover:bg-white/[0.06]"
           iconClassName="size-[18px]"
         />
 
         <Link
           to="/new-booking"
-          className="flex h-11 items-center gap-2 rounded-xl bg-[#0FA3B1] hover:bg-[#078A99] px-4 text-[13.5px] font-semibold text-white shadow-[0_4px_14px_rgba(15,163,177,0.3)] transition-all duration-150"
+          className="flex h-11 items-center gap-2 rounded-xl bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 px-4 text-[13.5px] font-semibold text-white dark:text-slate-950 shadow-[0_4px_14px_rgba(15,23,42,0.3)] dark:shadow-none transition-all duration-150"
         >
           <Plus className="size-4" />
           New Booking
@@ -761,23 +809,29 @@ export const TopHeader = memo(function TopHeader({
 });
 
 export const PageTitle = memo(function PageTitle() {
+  const formattedToday = new Date().toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
   return (
     <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900 sm:text-[24px]">
+        <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-slate-900 dark:text-zinc-100 sm:text-[24px]">
           Container Operations
         </h2>
-        <p className="mt-1 text-[14px] text-slate-500">
+        <p className="mt-1 text-[14px] text-slate-500 dark:text-zinc-400">
           Monitor every movement from booking request to final delivery.
         </p>
       </div>
       <button
         type="button"
-        className="flex h-10 w-fit items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 text-[13px] font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-slate-50"
+        className="flex h-10 w-fit items-center gap-2.5 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 text-[13px] font-semibold text-slate-800 dark:text-zinc-200 shadow-2xs transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06]"
       >
-        <Calendar className="size-4 text-[#0FA3B1]" />
-        18 Aug 2026
-        <ChevronDown className="size-3.5 text-slate-400" />
+        <Calendar className="size-4 text-slate-900 dark:text-zinc-200" />
+        {formattedToday}
+        <ChevronDown className="size-3.5 text-slate-400 dark:text-zinc-500" />
       </button>
     </section>
   );
@@ -801,12 +855,12 @@ function renderKpiSparkline(iconName: string, index: number) {
   // 5-bar vertical equalizer (like in Active Accounts)
   if (iconName === "ClipboardList" || index === 1) {
     return (
-      <div className="flex items-end gap-1.5 h-6 pb-0.5">
-        <span className="w-1.5 h-2 rounded-full bg-slate-900/90" />
-        <span className="w-1.5 h-3.5 rounded-full bg-slate-900/90" />
-        <span className="w-1.5 h-6 rounded-full bg-slate-900" />
-        <span className="w-1.5 h-5 rounded-full bg-slate-900" />
-        <span className="w-1.5 h-2.5 rounded-full bg-slate-900/80" />
+      <div className="flex items-end gap-1 sm:gap-1.5 h-5 sm:h-6 pb-0.5 shrink-0 origin-bottom-right scale-85 sm:scale-100">
+        <span className="w-1.5 h-2 rounded-full bg-slate-900/90 dark:bg-zinc-200/90" />
+        <span className="w-1.5 h-3.5 rounded-full bg-slate-900/90 dark:bg-zinc-200/90" />
+        <span className="w-1.5 h-6 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="w-1.5 h-5 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="w-1.5 h-2.5 rounded-full bg-slate-900/80 dark:bg-zinc-300/80" />
       </div>
     );
   }
@@ -814,26 +868,26 @@ function renderKpiSparkline(iconName: string, index: number) {
   // 3x5 dot matrix pattern (like in Global Corridors / Connected Lines)
   if (iconName === "BadgeCheck" || index === 2) {
     return (
-      <div className="grid grid-rows-3 grid-flow-col gap-x-1.5 gap-y-1 pb-1">
-        <span className="size-1 rounded-full bg-slate-300" />
-        <span className="size-1.5 rounded-full bg-slate-900" />
-        <span className="size-1 rounded-full bg-slate-300" />
+      <div className="grid grid-rows-3 grid-flow-col gap-x-1 sm:gap-x-1.5 gap-y-1 pb-1 shrink-0 origin-bottom-right scale-85 sm:scale-100">
+        <span className="size-1 rounded-full bg-slate-300 dark:bg-zinc-600" />
+        <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="size-1 rounded-full bg-slate-300 dark:bg-zinc-600" />
 
-        <span className="size-1 rounded-full bg-slate-200" />
-        <span className="size-1 rounded-full bg-slate-400" />
-        <span className="size-1 rounded-full bg-slate-200" />
+        <span className="size-1 rounded-full bg-slate-200 dark:bg-zinc-700" />
+        <span className="size-1 rounded-full bg-slate-400 dark:bg-zinc-500" />
+        <span className="size-1 rounded-full bg-slate-200 dark:bg-zinc-700" />
 
-        <span className="size-1.5 rounded-full bg-slate-900" />
-        <span className="size-1.5 rounded-full bg-slate-900" />
-        <span className="size-1 rounded-full bg-slate-300" />
+        <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="size-1 rounded-full bg-slate-300 dark:bg-zinc-600" />
 
-        <span className="size-1 rounded-full bg-slate-200" />
-        <span className="size-1 rounded-full bg-slate-400" />
-        <span className="size-1 rounded-full bg-slate-200" />
+        <span className="size-1 rounded-full bg-slate-200 dark:bg-zinc-700" />
+        <span className="size-1 rounded-full bg-slate-400 dark:bg-zinc-500" />
+        <span className="size-1 rounded-full bg-slate-200 dark:bg-zinc-700" />
 
-        <span className="size-1 rounded-full bg-slate-300" />
-        <span className="size-1.5 rounded-full bg-slate-900" />
-        <span className="size-1 rounded-full bg-slate-300" />
+        <span className="size-1 rounded-full bg-slate-300 dark:bg-zinc-600" />
+        <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="size-1 rounded-full bg-slate-300 dark:bg-zinc-600" />
       </div>
     );
   }
@@ -841,12 +895,12 @@ function renderKpiSparkline(iconName: string, index: number) {
   // Stepped equalizer for Arrived
   if (iconName === "Anchor" || index === 4) {
     return (
-      <div className="flex items-end gap-1.5 h-6 pb-0.5">
-        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-        <span className="w-1.5 h-3.5 rounded-full bg-slate-600" />
-        <span className="w-1.5 h-5 rounded-full bg-slate-800" />
-        <span className="w-1.5 h-6 rounded-full bg-slate-900" />
-        <span className="w-1.5 h-3 rounded-full bg-slate-700" />
+      <div className="flex items-end gap-1 sm:gap-1.5 h-5 sm:h-6 pb-0.5 shrink-0 origin-bottom-right scale-85 sm:scale-100">
+        <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-zinc-600" />
+        <span className="w-1.5 h-3.5 rounded-full bg-slate-600 dark:bg-zinc-400" />
+        <span className="w-1.5 h-5 rounded-full bg-slate-800 dark:bg-zinc-200" />
+        <span className="w-1.5 h-6 rounded-full bg-slate-900 dark:bg-white" />
+        <span className="w-1.5 h-3 rounded-full bg-slate-700 dark:bg-zinc-300" />
       </div>
     );
   }
@@ -854,27 +908,27 @@ function renderKpiSparkline(iconName: string, index: number) {
   // Arch pulse with node dot for Delivered
   if (iconName === "PackageCheck" || index === 5) {
     return (
-      <div className="pb-1">
+      <div className="pb-1 shrink-0 origin-bottom-right scale-75 sm:scale-100">
         <svg className="w-16 h-5 overflow-visible" viewBox="0 0 64 22" fill="none">
           <path
             d="M 2 17 C 14 17 20 5 32 5 C 44 5 50 17 62 17"
-            stroke="#0f172a"
+            className="stroke-[#0f172a] dark:stroke-zinc-200"
             strokeWidth="1.8"
             strokeLinecap="round"
           />
-          <circle cx="32" cy="5" r="2.5" fill="#0f172a" />
+          <circle cx="32" cy="5" r="2.5" className="fill-[#0f172a] dark:fill-white" />
         </svg>
       </div>
     );
   }
 
-  // Default: Rhythmic bracket step arch sparkline (like Total Buyers / Total Suppliers / Total Forwarders)
+  // Default: Rhythmic bracket step arch sparkline
   return (
-    <div className="pb-1.5">
+    <div className="pb-1 sm:pb-1.5 shrink-0 origin-bottom-right scale-75 sm:scale-100">
       <svg className="w-16 h-4 overflow-visible" viewBox="0 0 64 16" fill="none">
         <path
           d="M 2 13 C 4 13 5 6 8 6 C 11 6 12 13 14 13 H 18 C 20 13 21 6 24 6 C 27 6 28 13 30 13 H 34 C 36 13 37 6 40 6 C 43 6 44 13 46 13 H 50 C 52 13 53 6 56 6 C 59 6 60 13 62 13"
-          stroke="#0f172a"
+          className="stroke-[#0f172a] dark:stroke-zinc-200"
           strokeWidth="1.6"
           strokeLinecap="round"
         />
@@ -893,100 +947,82 @@ export const KpiGrid = memo(function KpiGrid() {
 
   return (
     <div className="relative w-full min-w-0 max-w-full">
-      {/* Soft warm ambient blur glow behind the widgets matching the buyers page design */}
-      <div className="pointer-events-none absolute -top-8 inset-x-0 mx-auto h-72 w-full max-w-full sm:max-w-5xl bg-gradient-to-r from-amber-400/20 via-orange-300/15 to-teal-400/15 blur-3xl opacity-65 -z-10" />
+      {/* Subtle neutral ambient glow behind the KPI cards */}
+      <div className="pointer-events-none absolute -top-8 inset-x-0 mx-auto h-72 w-full max-w-full sm:max-w-5xl bg-gradient-to-r from-slate-200/45 via-slate-100/30 to-slate-200/40 dark:from-white/[0.03] dark:via-transparent dark:to-white/[0.03] blur-3xl opacity-65 -z-10" />
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4 sm:gap-4.5">
+      <section className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3 sm:gap-4.5">
         {safeKpiList.map((kpi, idx) => {
           const Icon = iconMap[kpi.icon] ?? Container;
           const [line1, line2] = formatKpiTitle(kpi.label);
-          const isAmberHero =
+          const isFeaturedDark =
             kpi.icon === "Ship" ||
             kpi.label.toLowerCase().includes("transit") ||
             (safeKpiList.length >= 4 && idx === 3);
 
-          if (isAmberHero) {
+          if (isFeaturedDark) {
             return (
-              <article
+              <Suspense
                 key={kpi.label}
-                className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] p-5 sm:p-5.5 border border-amber-400/20 shadow-[0_16px_36px_-10px_rgba(110,65,25,0.3)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_20px_42px_-10px_rgba(110,65,25,0.4)] flex flex-col justify-between min-h-[145px] sm:min-h-[155px]"
-                style={{
-                  background: `
-                    radial-gradient(circle at 85% 15%, rgba(165, 105, 45, 0.85) 0%, transparent 60%),
-                    radial-gradient(circle at 20% 80%, rgba(125, 75, 30, 0.5) 0%, transparent 60%),
-                    linear-gradient(135deg, #44311e 0%, #684824 52%, #382515 100%)
-                  `,
-                }}
+                fallback={
+                  <article className="relative overflow-hidden rounded-md bg-gradient-to-br from-[#181b23] via-[#0e1015] to-[#08090c] p-4 sm:p-5.5 border border-slate-700/70 shadow-[0_14px_28px_-8px_rgba(0,0,0,0.45)] flex flex-col justify-between min-h-[116px] sm:min-h-[155px]">
+                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                      <div className="size-7 sm:size-10 rounded-full border border-white/15 bg-white/[0.08] flex items-center justify-center text-slate-100 shrink-0">
+                        <Icon className="size-3.5 sm:size-4.5 stroke-[1.9] text-slate-100" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-[11px] sm:text-[14px] font-medium leading-[1.18] text-slate-200 truncate">
+                          {line1}
+                        </span>
+                        <span className="text-[11px] sm:text-[14px] font-medium leading-[1.18] text-slate-200 truncate">
+                          {line2}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-2 sm:mt-3 flex items-baseline min-w-0">
+                      <span className="text-[22px] sm:text-[31px] font-bold text-white tracking-tight leading-none tabular-nums">
+                        {kpi.value}
+                      </span>
+                      <span className="text-[11px] sm:text-[13px] font-normal text-slate-300/85 ml-1">
+                        cgo
+                      </span>
+                    </div>
+                  </article>
+                }
               >
-                {/* Specular edge */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-200/30 to-transparent" />
-
-                {/* Top: Translucent Golden Icon circle + Two-line title */}
-                <div className="flex items-center gap-3">
-                  <div className="size-11 sm:size-12 rounded-full border border-amber-200/30 bg-white/5 backdrop-blur-xs flex items-center justify-center text-amber-100 shadow-[inset_0_1px_1px_rgba(255,255,255,0.2)] shrink-0">
-                    <Icon className="size-5 stroke-[1.8] text-amber-100" />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[14px] sm:text-[15px] font-medium leading-[1.2] text-amber-100/95">
-                      {line1}
-                    </span>
-                    <span className="text-[14px] sm:text-[15px] font-medium leading-[1.2] text-amber-100/95">
-                      {line2}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Bottom: Big metric + unit and golden sine wave sparkline */}
-                <div className="mt-4 flex items-end justify-between">
-                  <div className="flex items-baseline">
-                    <span className="text-[28px] sm:text-[32px] font-bold text-white tracking-tight leading-none">
-                      {kpi.value}
-                    </span>
-                    <span className="text-[13px] font-normal text-amber-200/80 ml-1">cgo</span>
-                  </div>
-
-                  {/* Golden sine wave sparkline with vertex dots */}
-                  <div className="pb-1">
-                    <svg className="w-16 h-5 overflow-visible" viewBox="0 0 64 22" fill="none">
-                      <path
-                        d="M 2 15 C 10 15 14 5 22 5 C 30 5 34 18 42 18 C 50 18 54 8 62 8"
-                        stroke="rgba(253, 230, 138, 0.75)"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                      />
-                      <circle cx="22" cy="5" r="2" fill="rgba(253, 230, 138, 0.95)" />
-                      <circle cx="42" cy="18" r="2" fill="rgba(253, 230, 138, 0.95)" />
-                      <circle cx="62" cy="8" r="2" fill="rgba(253, 230, 138, 0.95)" />
-                    </svg>
-                  </div>
-                </div>
-              </article>
+                <InTransitContainer3DCard
+                  label={kpi.label}
+                  line1={line1}
+                  line2={line2}
+                  value={kpi.value}
+                  Icon={Icon}
+                />
+              </Suspense>
             );
           }
 
           return (
             <article
               key={kpi.label}
-              className="group relative overflow-hidden rounded-[24px] sm:rounded-[26px] bg-white p-5 sm:p-5.5 border border-slate-100/90 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_38px_-8px_rgba(0,0,0,0.09)] flex flex-col justify-between min-h-[145px] sm:min-h-[155px]"
+              className="group relative overflow-hidden rounded-[20px] sm:rounded-[26px] bg-white dark:bg-[#111318] p-3.5 sm:p-5.5 border border-slate-100/90 dark:border-white/10 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] dark:shadow-none transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_18px_38px_-8px_rgba(0,0,0,0.09)] dark:hover:border-white/20 flex flex-col justify-between min-h-[116px] sm:min-h-[155px]"
             >
               {/* Top: Icon circle + Two-line title */}
-              <div className="flex items-center gap-3">
-                <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 bg-white flex items-center justify-center text-slate-700 shadow-2xs shrink-0">
-                  <Icon className="size-5 stroke-[1.8] text-slate-700" />
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="size-8 sm:size-12 rounded-full border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-700 dark:text-zinc-200 shadow-2xs shrink-0">
+                  <Icon className="size-4 sm:size-5 stroke-[1.8] text-slate-700 dark:text-zinc-200" />
                 </div>
-                <div className="flex flex-col">
-                  <span className="text-[14px] sm:text-[15px] font-medium leading-[1.2] text-slate-800">
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[12px] sm:text-[15px] font-medium leading-[1.2] text-slate-800 dark:text-zinc-200 truncate">
                     {line1}
                   </span>
-                  <span className="text-[14px] sm:text-[15px] font-medium leading-[1.2] text-slate-800">
+                  <span className="text-[12px] sm:text-[15px] font-medium leading-[1.2] text-slate-800 dark:text-zinc-200 truncate">
                     {line2}
                   </span>
                 </div>
               </div>
 
               {/* Bottom: Big metric + sparkline */}
-              <div className="mt-4 flex items-end justify-between">
-                <span className="text-[28px] sm:text-[32px] font-bold text-slate-900 tracking-tight leading-none">
+              <div className="mt-3 sm:mt-4 flex items-end justify-between gap-1">
+                <span className="text-[22px] sm:text-[32px] font-bold text-slate-900 dark:text-white tracking-tight leading-none tabular-nums">
                   {kpi.value}
                 </span>
                 {renderKpiSparkline(kpi.icon, idx)}
@@ -1014,26 +1050,26 @@ export const Lifecycle = memo(function Lifecycle() {
   }
 
   return (
-    <section className="relative overflow-hidden rounded-[24px] sm:rounded-[26px] border border-slate-100/90 bg-white p-5 sm:p-6 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] transition-all duration-300">
-      {/* Soft subtle warm ambient background glow matching the fintech theme */}
-      <div className="pointer-events-none absolute -top-16 -right-12 h-60 w-80 bg-gradient-to-br from-amber-400/15 via-teal-400/10 to-transparent blur-3xl opacity-50 -z-10" />
+    <section className="relative overflow-hidden rounded-[24px] sm:rounded-[26px] border border-slate-100/90 dark:border-white/10 bg-white dark:bg-[#111318] p-5 sm:p-6 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.06),0_2px_6px_-1px_rgba(0,0,0,0.02)] dark:shadow-none transition-all duration-300">
+      {/* Subtle neutral ambient background glow */}
+      <div className="pointer-events-none absolute -top-16 -right-12 h-60 w-80 bg-gradient-to-br from-slate-200/35 via-slate-100/20 to-transparent dark:from-white/[0.04] dark:via-transparent blur-3xl opacity-50 -z-10" />
 
       {/* Header with icon, title, count pill and status legend pills */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100/90 pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100/90 dark:border-white/10 pb-5">
         <div className="flex items-center gap-3.5">
-          <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 bg-white flex items-center justify-center text-slate-700 shadow-2xs shrink-0">
-            <Container className="size-5 stroke-[1.8] text-slate-700" />
+          <div className="size-11 sm:size-12 rounded-full border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] flex items-center justify-center text-slate-700 dark:text-zinc-200 shadow-2xs shrink-0">
+            <Container className="size-5 stroke-[1.8] text-slate-700 dark:text-zinc-200" />
           </div>
           <div>
             <div className="flex items-center gap-2.5">
-              <h3 className="text-[18px] sm:text-[20px] font-bold text-slate-900 tracking-tight leading-snug">
+              <h3 className="text-[18px] sm:text-[20px] font-bold text-slate-900 dark:text-zinc-100 tracking-tight leading-snug">
                 Container Lifecycle
               </h3>
-              <span className="hidden sm:inline-flex items-center rounded-full bg-slate-100/90 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 border border-slate-200/60 font-mono">
+              <span className="hidden sm:inline-flex items-center rounded-full bg-slate-100/90 dark:bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-bold text-slate-700 dark:text-zinc-300 border border-slate-200/60 dark:border-white/10 font-mono">
                 {totalContainersInPipeline} in pipeline
               </span>
             </div>
-            <p className="mt-0.5 text-[13px] text-slate-500 font-normal">
+            <p className="mt-0.5 text-[13px] text-slate-500 dark:text-zinc-400 font-normal">
               Real-time stage distribution across freight & cargo milestones.
             </p>
           </div>
@@ -1041,16 +1077,16 @@ export const Lifecycle = memo(function Lifecycle() {
 
         {/* Status Legends in clean frosted pills */}
         <div className="flex items-center gap-2 sm:gap-2.5 text-[11.5px] font-medium">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50/80 px-2.5 py-1 text-emerald-700 border border-emerald-200/60 shadow-2xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50/80 dark:bg-emerald-500/15 px-2.5 py-1 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-500/30 shadow-2xs">
             <span className="size-1.5 rounded-full bg-emerald-500" />
             Completed
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F5F6]/90 px-2.5 py-1 text-[#0FA3B1] border border-[#0FA3B1]/25 shadow-2xs">
-            <span className="size-1.5 rounded-full bg-[#0FA3B1] animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100/90 dark:bg-white/[0.08] px-2.5 py-1 text-slate-900 dark:text-zinc-100 border border-slate-900/20 dark:border-white/15 shadow-2xs">
+            <span className="size-1.5 rounded-full bg-slate-950 dark:bg-white animate-pulse" />
             Active Gate
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-slate-500 border border-slate-200/60 shadow-2xs">
-            <span className="size-1.5 rounded-full bg-slate-300" />
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 dark:bg-white/[0.04] px-2.5 py-1 text-slate-500 dark:text-zinc-400 border border-slate-200/60 dark:border-white/10 shadow-2xs">
+            <span className="size-1.5 rounded-full bg-slate-300 dark:bg-zinc-600" />
             Upcoming
           </span>
         </div>
@@ -1069,12 +1105,12 @@ export const Lifecycle = memo(function Lifecycle() {
               className={cn(
                 "group relative flex flex-col justify-between overflow-hidden rounded-[20px] p-3 sm:p-3.5 text-center transition-all duration-300 hover:-translate-y-1",
                 isActive &&
-                  "border border-[#0FA3B1]/40 bg-gradient-to-b from-[#E8F5F6]/80 via-[#E8F5F6]/40 to-white shadow-[0_8px_22px_-6px_rgba(15,163,177,0.22)] ring-1 ring-[#0FA3B1]/25",
+                  "border border-slate-900/35 dark:border-white/25 bg-gradient-to-b from-slate-100/90 via-slate-50/70 to-white dark:from-white/[0.08] dark:via-white/[0.04] dark:to-[#161922] shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22)] dark:shadow-none ring-1 ring-slate-900/20 dark:ring-white/15",
                 isComplete &&
-                  "border border-emerald-100/90 bg-gradient-to-b from-emerald-50/40 via-emerald-50/15 to-white shadow-[0_4px_16px_-4px_rgba(16,185,129,0.08)] hover:border-emerald-200",
+                  "border border-emerald-100/90 dark:border-emerald-500/25 bg-gradient-to-b from-emerald-50/40 via-emerald-50/15 to-white dark:from-emerald-500/10 dark:via-emerald-500/[0.04] dark:to-[#161922] shadow-[0_4px_16px_-4px_rgba(16,185,129,0.08)] dark:shadow-none hover:border-emerald-200 dark:hover:border-emerald-500/40",
                 !isActive &&
                   !isComplete &&
-                  "border border-slate-100 bg-slate-50/40 shadow-2xs hover:border-slate-200 hover:bg-white",
+                  "border border-slate-100 dark:border-white/10 bg-slate-50/40 dark:bg-[#161922]/70 shadow-2xs hover:border-slate-200 dark:hover:border-white/20 hover:bg-white dark:hover:bg-[#161922]",
               )}
             >
               {/* Step badge pill */}
@@ -1083,10 +1119,12 @@ export const Lifecycle = memo(function Lifecycle() {
                   className={cn(
                     "flex size-7.5 items-center justify-center rounded-full text-[11px] font-bold transition-all duration-200",
                     isActive &&
-                      "bg-[#0FA3B1] text-white shadow-[0_0_12px_rgba(15,163,177,0.5)] ring-4 ring-[#0FA3B1]/15",
+                      "bg-slate-950 dark:bg-white text-white dark:text-slate-950 shadow-[0_0_12px_rgba(15,23,42,0.5)] dark:shadow-none ring-4 ring-slate-900/10 dark:ring-white/10",
                     isComplete &&
                       "bg-emerald-500 text-white shadow-[0_0_8px_rgba(16,185,129,0.35)]",
-                    !isActive && !isComplete && "border border-slate-200 bg-white text-slate-400",
+                    !isActive &&
+                      !isComplete &&
+                      "border border-slate-200 dark:border-white/15 bg-white dark:bg-[#111318] text-slate-400 dark:text-zinc-500",
                   )}
                 >
                   {isComplete ? <Check className="size-3 stroke-[3]" /> : i + 1}
@@ -1094,26 +1132,26 @@ export const Lifecycle = memo(function Lifecycle() {
               </div>
 
               {/* Stage Title */}
-              <p className="mt-2.5 text-[11.5px] font-semibold leading-tight tracking-tight text-slate-800 min-h-[28px] flex items-center justify-center">
+              <p className="mt-2.5 text-[11.5px] font-semibold leading-tight tracking-tight text-slate-800 dark:text-zinc-200 min-h-[28px] flex items-center justify-center">
                 {s.stage}
               </p>
 
               {/* Big Metric Value */}
-              <p className="font-mono mt-1.5 text-[22px] sm:text-[24px] font-bold text-slate-900 tracking-tight leading-none">
+              <p className="font-mono mt-1.5 text-[22px] sm:text-[24px] font-bold text-slate-900 dark:text-white tracking-tight leading-none">
                 {s.count}
               </p>
 
               {/* Mini Progress capsule indicator */}
               <div className="mt-2.5 w-full">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100/90">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100/90 dark:bg-white/[0.08]">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-500",
                       isActive
-                        ? "bg-gradient-to-r from-[#0FA3B1] to-teal-400"
+                        ? "bg-gradient-to-r from-slate-900 to-slate-700 dark:from-white dark:to-zinc-300"
                         : isComplete
                           ? "bg-emerald-500"
-                          : "bg-slate-300/70",
+                          : "bg-slate-300/70 dark:bg-zinc-600/70",
                     )}
                     style={{ width: `${Math.max(percent, s.count > 0 ? 15 : 6)}%` }}
                   />
@@ -1125,14 +1163,14 @@ export const Lifecycle = memo(function Lifecycle() {
       </div>
 
       {/* Bottom Footer Info Ribbon */}
-      <div className="mt-5 pt-3.5 border-t border-slate-100/80 flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-500">
+      <div className="mt-5 pt-3.5 border-t border-slate-100/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-500 dark:text-zinc-400">
         <div className="flex items-center gap-2">
-          <span className="size-2 rounded-full bg-[#0FA3B1]" />
+          <span className="size-2 rounded-full bg-slate-950 dark:bg-white" />
           <span>Automated EDI tracking & milestone updates enabled</span>
         </div>
         <Link
           to="/requests"
-          className="inline-flex items-center gap-1.5 font-semibold text-[#0FA3B1] hover:text-[#0b7c87] transition-colors"
+          className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100 hover:text-slate-950 dark:hover:text-white transition-colors"
         >
           <span>View Requests & Quotations</span>
           <ArrowRight className="size-3.5" />
@@ -1153,9 +1191,13 @@ export const NeedsAttention = memo(function NeedsAttention() {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03)]">
-      <h3 className="text-[18px] font-semibold text-slate-900">Needs Attention</h3>
-      <p className="mt-1 text-[13.5px] text-slate-500">Items waiting on an operator decision.</p>
+    <section className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03)] dark:shadow-none">
+      <h3 className="text-[18px] font-semibold text-slate-900 dark:text-zinc-100">
+        Needs Attention
+      </h3>
+      <p className="mt-1 text-[13.5px] text-slate-500 dark:text-zinc-400">
+        Items waiting on an operator decision.
+      </p>
       <div className="mt-5 space-y-2">
         {safeAttentionList.map((row) => {
           const Icon = iconMap[row.icon] ?? AlertTriangle;
@@ -1168,18 +1210,18 @@ export const NeedsAttention = memo(function NeedsAttention() {
                   navigate({ to: row.to });
                 }
               }}
-              className="group flex w-full items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/50 px-3.5 py-3 text-left transition-all duration-150 hover:border-slate-200 hover:bg-slate-50 cursor-pointer"
+              className="group flex w-full items-center gap-3 rounded-xl border border-slate-100 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] px-3.5 py-3 text-left transition-all duration-150 hover:border-slate-200 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
             >
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-rose-200/70 bg-rose-50 text-rose-600">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-rose-200/70 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400">
                 <Icon className="size-[17px]" />
               </span>
-              <span className="min-w-0 flex-1 text-[13.5px] font-medium text-slate-700">
+              <span className="min-w-0 flex-1 text-[13.5px] font-medium text-slate-700 dark:text-zinc-200">
                 {row.label}
               </span>
-              <span className="num rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[12px] font-bold text-slate-800 shadow-2xs">
+              <span className="num rounded-full border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2.5 py-0.5 text-[12px] font-bold text-slate-800 dark:text-zinc-100 shadow-2xs">
                 {row.count}
               </span>
-              <ArrowRight className="size-4 shrink-0 text-slate-400 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
+              <ArrowRight className="size-4 shrink-0 text-slate-400 dark:text-zinc-500 opacity-0 transition-all duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
             </button>
           );
         })}
@@ -1229,15 +1271,15 @@ const RecentMovementTableRow = memo(function RecentMovementTableRow({
   return (
     <tr
       onClick={() => onOpenMovement(m.id, m.ref)}
-      className="group cursor-pointer border-b border-[#F0F2F5] transition-colors duration-150 last:border-b-0 hover:bg-[#F8FAFC]"
+      className="group cursor-pointer border-b border-[#F0F2F5] dark:border-white/5 transition-colors duration-150 last:border-b-0 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.03]"
     >
-      <td className="whitespace-nowrap pl-6 pr-4 py-4.5 text-[13.5px] font-semibold tracking-[-0.01em] text-slate-900 group-hover:text-blue-600 transition-colors">
+      <td className="whitespace-nowrap pl-6 pr-4 py-4.5 text-[13.5px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
         {m.ref}
       </td>
-      <td className="whitespace-nowrap px-4 py-4.5 text-[13.5px] text-slate-700 font-medium">
+      <td className="whitespace-nowrap px-4 py-4.5 text-[13.5px] text-slate-700 dark:text-zinc-200 font-medium">
         {m.buyer}
       </td>
-      <td className="whitespace-nowrap px-4 py-4.5 text-[13.5px] text-slate-600">
+      <td className="whitespace-nowrap px-4 py-4.5 text-[13.5px] text-slate-600 dark:text-zinc-300">
         <span
           className="truncate max-w-[140px] inline-block align-middle font-medium"
           title={m.supplier}
@@ -1247,51 +1289,51 @@ const RecentMovementTableRow = memo(function RecentMovementTableRow({
       </td>
       <td className="whitespace-nowrap px-4 py-4.5 text-[13.5px]">
         <span
-          className="truncate max-w-[140px] inline-block align-middle font-semibold text-[#0FA3B1]"
+          className="truncate max-w-[140px] inline-block align-middle font-semibold text-slate-900 dark:text-zinc-100"
           title={m.forwarder}
         >
           {m.forwarder}
         </span>
       </td>
-      <td className="px-3.5 py-4.5 text-[13px] font-semibold text-slate-700">
+      <td className="px-3.5 py-4.5 text-[13px] font-semibold text-slate-700 dark:text-zinc-200">
         {m.pol === "Pending" ? (
-          <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/60 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+          <span className="inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/60 dark:border-amber-500/30 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
             Pending
           </span>
         ) : (
           m.pol
         )}
       </td>
-      <td className="px-3.5 py-4.5 text-[13px] font-semibold text-slate-700">
+      <td className="px-3.5 py-4.5 text-[13px] font-semibold text-slate-700 dark:text-zinc-200">
         {m.pod === "Pending" ? (
-          <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200/60 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+          <span className="inline-flex items-center rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/60 dark:border-amber-500/30 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
             Pending
           </span>
         ) : (
           m.pod
         )}
       </td>
-      <td className="whitespace-nowrap px-4 py-4.5 text-[13px] text-slate-600">
+      <td className="whitespace-nowrap px-4 py-4.5 text-[13px] text-slate-600 dark:text-zinc-300">
         {m.vessel === "Pending" ? (
-          <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+          <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
             Pending
           </span>
         ) : (
           m.vessel
         )}
       </td>
-      <td className="whitespace-nowrap px-4 py-4.5 text-[13px] text-slate-600">
+      <td className="whitespace-nowrap px-4 py-4.5 text-[13px] text-slate-600 dark:text-zinc-300">
         {m.etd === "Pending" ? (
-          <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+          <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
             Pending
           </span>
         ) : (
           m.etd
         )}
       </td>
-      <td className="whitespace-nowrap px-4 py-4.5 text-[13px] text-slate-600">
+      <td className="whitespace-nowrap px-4 py-4.5 text-[13px] text-slate-600 dark:text-zinc-300">
         {m.eta === "Pending" ? (
-          <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+          <span className="inline-flex items-center rounded-md bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
             Pending
           </span>
         ) : (
@@ -1306,35 +1348,37 @@ const RecentMovementTableRow = memo(function RecentMovementTableRow({
           movementStatus={(m as { movementStatus?: string }).movementStatus}
         />
       </td>
-      <td className="px-4 py-4.5 text-[13.5px] font-medium text-slate-900">{m.rate}</td>
-      <td className="px-4 py-4.5 text-[12.5px] text-slate-400">{m.age}</td>
+      <td className="px-4 py-4.5 text-[13.5px] font-medium text-slate-900 dark:text-zinc-100">
+        {m.rate}
+      </td>
+      <td className="px-4 py-4.5 text-[12.5px] text-slate-400 dark:text-zinc-500">{m.age}</td>
       <td className="pr-6 pl-2 py-4.5 text-right" onClick={(e) => e.stopPropagation()}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label="Movement options"
-              className="size-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="size-8 rounded-full flex items-center justify-center text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
             >
               <MoreVertical className="size-4" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-48 text-xs rounded-xl shadow-lg border border-slate-200 p-1"
+            className="w-48 text-xs rounded-xl shadow-lg border border-slate-200 dark:border-white/12 dark:bg-[#161922] p-1"
           >
             <DropdownMenuItem
               onClick={() => onOpenMovement(m.id, m.ref)}
               className="gap-2 cursor-pointer font-medium"
             >
-              <ExternalLink className="size-3.5 text-slate-500" />
+              <ExternalLink className="size-3.5 text-slate-500 dark:text-zinc-400" />
               Inspect Lifecycle
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => onEditMovement(m)}
-              className="gap-2 cursor-pointer font-medium text-slate-800"
+              className="gap-2 cursor-pointer font-medium text-slate-800 dark:text-zinc-200"
             >
-              <Edit3 className="size-3.5 text-blue-500" />
+              <Edit3 className="size-3.5 text-blue-500 dark:text-blue-400" />
               Update Movement
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -1342,17 +1386,17 @@ const RecentMovementTableRow = memo(function RecentMovementTableRow({
                 navigator.clipboard.writeText(m.ref);
                 toast.success(`Movement reference ${m.ref} copied`);
               }}
-              className="gap-2 cursor-pointer font-medium text-slate-600"
+              className="gap-2 cursor-pointer font-medium text-slate-600 dark:text-zinc-300"
             >
-              <Copy className="size-3.5 text-slate-400" />
+              <Copy className="size-3.5 text-slate-400 dark:text-zinc-500" />
               Copy Reference
             </DropdownMenuItem>
-            <div className="h-px bg-slate-100 my-1" />
+            <div className="h-px bg-slate-100 dark:bg-white/10 my-1" />
             <DropdownMenuItem
               onClick={() => void onDeleteMovement(m)}
-              className="gap-2 cursor-pointer font-medium text-rose-600 focus:bg-rose-50 focus:text-rose-700"
+              className="gap-2 cursor-pointer font-medium text-rose-600 dark:text-rose-400 focus:bg-rose-50 dark:focus:bg-rose-500/15 focus:text-rose-700 dark:focus:text-rose-300"
             >
-              <Trash2 className="size-3.5 text-rose-500" />
+              <Trash2 className="size-3.5 text-rose-500 dark:text-rose-400" />
               Delete Movement
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -1371,10 +1415,12 @@ const RecentMovementMobileCard = memo(function RecentMovementMobileCard({
   return (
     <div
       onClick={() => onOpenMovement(m.id, m.ref)}
-      className="w-full rounded-2xl border border-slate-200/90 bg-white p-4 text-left transition hover:bg-slate-50 active:bg-slate-100/70 cursor-pointer shadow-2xs space-y-2.5"
+      className="w-full rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-4 text-left transition hover:bg-slate-50 dark:hover:bg-white/[0.04] active:bg-slate-100/70 dark:active:bg-white/[0.06] cursor-pointer shadow-2xs space-y-2.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-sm font-bold text-slate-900">{m.ref}</span>
+        <span className="font-mono text-sm font-bold text-slate-900 dark:text-zinc-100">
+          {m.ref}
+        </span>
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <StageBadge
             stage={m.stage}
@@ -1387,61 +1433,58 @@ const RecentMovementMobileCard = memo(function RecentMovementMobileCard({
               <button
                 type="button"
                 aria-label="Options"
-                className="size-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-100"
+                className="size-7 rounded-lg flex items-center justify-center text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.08]"
               >
                 <MoreVertical className="size-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="w-44 text-xs rounded-xl shadow-lg border border-slate-200 p-1"
+              className="w-44 text-xs rounded-xl shadow-lg border border-slate-200 dark:border-white/12 dark:bg-[#161922] p-1"
             >
               <DropdownMenuItem onClick={() => onEditMovement(m)} className="gap-2 font-medium">
-                <Edit3 className="size-3.5 text-blue-500" />
+                <Edit3 className="size-3.5 text-blue-500 dark:text-blue-400" />
                 Update
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => void onDeleteMovement(m)}
-                className="gap-2 font-medium text-rose-600"
+                className="gap-2 font-medium text-rose-600 dark:text-rose-400"
               >
-                <Trash2 className="size-3.5 text-rose-500" />
+                <Trash2 className="size-3.5 text-rose-500 dark:text-rose-400" />
                 Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
-      <div className="text-xs text-slate-700">
-        <p className="text-slate-900 font-semibold">{m.buyer}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-500">
+      <div className="text-xs text-slate-700 dark:text-zinc-300">
+        <p className="text-slate-900 dark:text-zinc-100 font-semibold">{m.buyer}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-500 dark:text-zinc-400">
           <span>
-            <strong className="text-slate-400 font-normal">Shipper: </strong>
+            <strong className="text-slate-400 dark:text-zinc-500 font-normal">Shipper: </strong>
             {m.supplier}
           </span>
-          <span className="text-[#0FA3B1] font-medium">
-            <strong className="text-slate-400 font-normal">Forwarder: </strong>
+          <span className="text-slate-900 dark:text-zinc-200 font-medium">
+            <strong className="text-slate-400 dark:text-zinc-500 font-normal">Forwarder: </strong>
             {m.forwarder}
           </span>
         </div>
       </div>
-      <div className="flex items-center justify-between rounded-xl bg-slate-50/80 p-2.5 text-xs text-slate-600 border border-slate-100">
-        <div className="font-semibold text-slate-800">
+      <div className="flex items-center justify-between rounded-xl bg-slate-50/80 dark:bg-white/[0.04] p-2.5 text-xs text-slate-600 dark:text-zinc-300 border border-slate-100 dark:border-white/10">
+        <div className="font-semibold text-slate-800 dark:text-zinc-100">
           {m.pol} → {m.pod}
         </div>
-        <div className="text-slate-500 text-[11px]">
+        <div className="text-slate-500 dark:text-zinc-400 text-[11px]">
           ETD {m.etd} • ETA {m.eta}
         </div>
-        <div className="font-bold text-slate-900">{m.rate}</div>
+        <div className="font-bold text-slate-900 dark:text-white">{m.rate}</div>
       </div>
     </div>
   );
 });
 
 export const RecentMovements = memo(function RecentMovements() {
-  const { bookings, isLoading, refetch } = useDashboardData();
-  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
-  const [selectedRef, setSelectedRef] = useState<string | null>(null);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const { bookings, isLoading, isError, error, isFetching, refetch } = useDashboardData();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [editingMovement, setEditingMovement] = useState<(Movement & { id?: string }) | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -1459,6 +1502,20 @@ export const RecentMovements = memo(function RecentMovements() {
     }, 200);
     return () => clearTimeout(timer);
   }, [inputValue]);
+
+  // Warm popup chunks during idle time so Edit / Excel Upload modals open instantaneously
+  useEffect(() => {
+    const c1 = scheduleIdlePreload(
+      "excel-booking-upload-modal",
+      preloadExcelBookingUploadModal,
+      350,
+    );
+    const c2 = scheduleIdlePreload("edit-movement-modal", preloadEditMovementModal, 450);
+    return () => {
+      c1();
+      c2();
+    };
+  }, []);
 
   const handleDeleteMovement = useCallback(
     async (m: Movement & { id?: string }) => {
@@ -1490,26 +1547,31 @@ export const RecentMovements = memo(function RecentMovements() {
     [queryClient, refetch],
   );
 
-  const handleOpenMovement = useCallback((id?: string, ref?: string) => {
-    setSelectedBookingId(id || null);
-    setSelectedRef(ref || null);
-    setIsDrawerOpen(true);
-  }, []);
+  const handleOpenMovement = useCallback(
+    (id?: string, ref?: string) => {
+      const foundBooking =
+        bookings.find((b) => {
+          if (id && b.id === id) return true;
+          const rawRef =
+            b.movement_number ||
+            b.booking_reference ||
+            (b as { movementNumber?: string }).movementNumber ||
+            (b as { reference?: string }).reference;
+          return Boolean(ref && rawRef && rawRef.toLowerCase() === ref.toLowerCase());
+        }) || null;
 
-  const selectedBooking = useMemo(() => {
-    if (!selectedBookingId && !selectedRef) return null;
-    return (
-      bookings.find((b) => {
-        if (selectedBookingId && b.id === selectedBookingId) return true;
-        const rawRef =
-          b.movement_number ||
-          b.booking_reference ||
-          (b as { movementNumber?: string }).movementNumber ||
-          (b as { reference?: string }).reference;
-        return Boolean(selectedRef && rawRef && rawRef.toLowerCase() === selectedRef.toLowerCase());
-      }) || null
-    );
-  }, [bookings, selectedBookingId, selectedRef]);
+      window.dispatchEvent(
+        new CustomEvent("nashmia_open_movement_drawer", {
+          detail: {
+            bookingId: id,
+            reference: ref,
+            booking: foundBooking,
+          },
+        }),
+      );
+    },
+    [bookings],
+  );
 
   // Reset pagination to first page when search query or filter changes
   useEffect(() => {
@@ -1525,23 +1587,6 @@ export const RecentMovements = memo(function RecentMovements() {
         handleOpenMovement(sel, sel);
       }
     }
-  }, [handleOpenMovement]);
-
-  // Global event listener to open movement drawer from notification clicks
-  useEffect(() => {
-    const handleDrawerEvent = (e: Event) => {
-      const ce = e as CustomEvent<{
-        movementNumber?: string;
-        reference?: string;
-        bookingId?: string;
-      }>;
-      const ref = ce.detail?.movementNumber || ce.detail?.reference || ce.detail?.bookingId;
-      if (ref) {
-        handleOpenMovement(ce.detail?.bookingId || ref, ref);
-      }
-    };
-    window.addEventListener("nashmia_open_movement_drawer", handleDrawerEvent);
-    return () => window.removeEventListener("nashmia_open_movement_drawer", handleDrawerEvent);
   }, [handleOpenMovement]);
 
   // Global ⌘K / Ctrl+K keyboard shortcut handler to focus search input
@@ -1777,22 +1822,38 @@ export const RecentMovements = memo(function RecentMovements() {
     return filteredMovements.slice((currentSafePage - 1) * PAGE_SIZE, currentSafePage * PAGE_SIZE);
   }, [filteredMovements, currentSafePage, PAGE_SIZE]);
 
+  if (isError && bookings.length === 0) {
+    return (
+      <section className="overflow-hidden rounded-[26px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-6 sm:p-7 shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04)] dark:shadow-none">
+        <DataLoadingErrorState
+          title="Unable to load movements"
+          message="Could not retrieve recent container movements from the database. Please check your network connection or click retry."
+          error={error}
+          onRetry={() => refetch()}
+          isRetrying={isFetching}
+        />
+      </section>
+    );
+  }
+
   if (isLoading && bookings.length === 0) {
     return <RecentMovementsSkeleton />;
   }
 
   return (
     <>
-      <section className="overflow-hidden rounded-[26px] border border-slate-200/80 bg-white p-6 sm:p-7 shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04)] space-y-5">
+      <section className="overflow-hidden rounded-[26px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-6 sm:p-7 shadow-[0_4px_24px_-4px_rgba(0,0,0,0.04)] dark:shadow-none space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-[18px] font-semibold text-slate-900">Recent Movements</h3>
-              <span className="rounded-full bg-[#E8F5F6] border border-[#C7E8E8] px-2.5 py-0.5 text-[11px] font-bold text-[#0FA3B1]">
+              <h3 className="text-[18px] font-semibold text-slate-900 dark:text-zinc-100">
+                Recent Movements
+              </h3>
+              <span className="rounded-full bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-900 dark:text-zinc-200">
                 Live Real-Time
               </span>
             </div>
-            <p className="mt-1 text-[13.5px] text-slate-500">
+            <p className="mt-1 text-[13.5px] text-slate-500 dark:text-zinc-400">
               Click any shipment to inspect and advance its full logistics lifecycle stage.
             </p>
           </div>
@@ -1800,7 +1861,7 @@ export const RecentMovements = memo(function RecentMovements() {
             <button
               type="button"
               onClick={() => setIsUploadModalOpen(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-[#0FA3B1]/20 bg-[#E8F5F6] px-3.5 py-2 text-[12.5px] font-semibold text-[#0FA3B1] transition-all hover:bg-[#0FA3B1]/15 active:scale-98 cursor-pointer shadow-2xs"
+              className="flex items-center gap-1.5 rounded-xl border border-slate-900/15 dark:border-white/15 bg-slate-100 dark:bg-[#161922] px-3.5 py-2 text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 transition-all hover:bg-slate-900/12 dark:hover:bg-white/[0.08] active:scale-98 cursor-pointer shadow-2xs"
             >
               <Upload className="size-3.5 stroke-[2.2]" />
               Upload Bookings
@@ -1813,14 +1874,14 @@ export const RecentMovements = memo(function RecentMovements() {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
             {/* Left: Search Input with ⌘K Badge */}
             <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-slate-400 pointer-events-none" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-slate-400 dark:text-zinc-500 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Search by reference, buyer, supplier, forwarder, port, or vessel..."
-                className="h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-20 text-[13.5px] text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:border-[#0FA3B1] focus:bg-white focus:shadow-[0_0_0_3px_rgba(15,163,177,0.12)] focus:outline-none"
+                className="h-[42px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#161922] pl-10 pr-20 text-[13.5px] text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 transition-all duration-200 focus:border-slate-900 dark:focus:border-white/30 focus:bg-white dark:focus:bg-[#161922] focus:shadow-[0_0_0_3px_rgba(15,23,42,0.12)] dark:focus:shadow-none focus:outline-none"
               />
               <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
                 {inputValue ? (
@@ -1831,12 +1892,12 @@ export const RecentMovements = memo(function RecentMovements() {
                       setSearchQuery("");
                     }}
                     aria-label="Clear search"
-                    className="rounded-full p-1 text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-700 cursor-pointer"
+                    className="rounded-full p-1 text-slate-400 dark:text-zinc-500 transition-colors hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
                   >
                     <X className="size-3.5" />
                   </button>
                 ) : (
-                  <kbd className="pointer-events-none hidden items-center gap-0.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-400 shadow-2xs sm:inline-flex">
+                  <kbd className="pointer-events-none hidden items-center gap-0.5 rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-400 dark:text-zinc-500 shadow-2xs sm:inline-flex">
                     ⌘ K
                   </kbd>
                 )}
@@ -1852,11 +1913,11 @@ export const RecentMovements = memo(function RecentMovements() {
                     className={cn(
                       "inline-flex h-[42px] items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition-all duration-200 cursor-pointer",
                       selectedStage !== "all"
-                        ? "border-[#0FA3B1]/40 bg-[#E8F5F6] text-[#0FA3B1]"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50",
+                        ? "border-slate-900/35 dark:border-white/25 bg-slate-100 dark:bg-white/[0.1] text-slate-900 dark:text-white"
+                        : "border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06]",
                     )}
                   >
-                    <Filter className="size-3.5 text-slate-400" />
+                    <Filter className="size-3.5 text-slate-400 dark:text-zinc-500" />
                     <span className="max-w-[130px] truncate">
                       {selectedStage === "all"
                         ? "All Stages"
@@ -1875,42 +1936,52 @@ export const RecentMovements = memo(function RecentMovements() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
-                  className="w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                  className="w-52 rounded-2xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#161922] p-1.5 shadow-xl"
                 >
                   <DropdownMenuItem
                     onClick={() => setSelectedStage("all")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                   >
                     <span>All Stages</span>
-                    {selectedStage === "all" && <Check className="size-4 text-[#0FA3B1]" />}
+                    {selectedStage === "all" && (
+                      <Check className="size-4 text-slate-900 dark:text-white" />
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setSelectedStage("CONFIRMED")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                   >
                     <span>Booking Confirmed</span>
-                    {selectedStage === "CONFIRMED" && <Check className="size-4 text-[#0FA3B1]" />}
+                    {selectedStage === "CONFIRMED" && (
+                      <Check className="size-4 text-slate-900 dark:text-white" />
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setSelectedStage("REQUESTED")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                   >
                     <span>Requested / Pending</span>
-                    {selectedStage === "REQUESTED" && <Check className="size-4 text-[#0FA3B1]" />}
+                    {selectedStage === "REQUESTED" && (
+                      <Check className="size-4 text-slate-900 dark:text-white" />
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setSelectedStage("IN_TRANSIT")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                   >
                     <span>In Transit / Loaded</span>
-                    {selectedStage === "IN_TRANSIT" && <Check className="size-4 text-[#0FA3B1]" />}
+                    {selectedStage === "IN_TRANSIT" && (
+                      <Check className="size-4 text-slate-900 dark:text-white" />
+                    )}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => setSelectedStage("DELIVERED")}
-                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                    className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                   >
                     <span>Delivered / Cleared</span>
-                    {selectedStage === "DELIVERED" && <Check className="size-4 text-[#0FA3B1]" />}
+                    {selectedStage === "DELIVERED" && (
+                      <Check className="size-4 text-slate-900 dark:text-white" />
+                    )}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1923,9 +1994,9 @@ export const RecentMovements = memo(function RecentMovements() {
                     setSelectedStage("all");
                   }}
                   title="Reset filters"
-                  className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3 text-[12.5px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
-                  <RotateCcw className="size-3.5 text-slate-400" />
+                  <RotateCcw className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span className="hidden sm:inline">Reset</span>
                 </button>
               )}
@@ -1935,31 +2006,33 @@ export const RecentMovements = memo(function RecentMovements() {
 
         {movementsData.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-12 text-center">
-            <div className="grid size-14 place-items-center rounded-2xl bg-[#E8F5F6] text-[#0FA3B1]">
+            <div className="grid size-14 place-items-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-slate-900 dark:text-zinc-100">
               <Container className="size-7" />
             </div>
-            <h4 className="mt-4 text-[16px] font-semibold text-slate-900">No Movements Yet</h4>
-            <p className="mt-1 max-w-sm text-[13px] text-slate-500">
+            <h4 className="mt-4 text-[16px] font-semibold text-slate-900 dark:text-zinc-100">
+              No Movements Yet
+            </h4>
+            <p className="mt-1 max-w-sm text-[13px] text-slate-500 dark:text-zinc-400">
               You haven&apos;t created any container bookings in this profile yet. Create your first
               booking to start tracking real-time logistics.
             </p>
             <Link
               to="/new-booking"
-              className="mt-5 flex items-center gap-2 rounded-xl bg-[#0FA3B1] hover:bg-[#078A99] px-4 py-2 text-[13px] font-semibold text-white shadow transition-transform hover:-translate-y-0.5"
+              className="mt-5 flex items-center gap-2 rounded-xl bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-white dark:text-slate-950 shadow transition-transform hover:-translate-y-0.5"
             >
               <Plus className="size-4" />
               Create First Booking
             </Link>
           </div>
         ) : filteredMovements.length === 0 ? (
-          <div className="flex flex-col items-center justify-center p-10 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50">
-            <div className="grid size-12 place-items-center rounded-2xl bg-[#E8F5F6] text-[#0FA3B1]">
+          <div className="flex flex-col items-center justify-center p-10 text-center rounded-2xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922]">
+            <div className="grid size-12 place-items-center rounded-2xl bg-slate-100 dark:bg-white/[0.06] text-slate-900 dark:text-zinc-100">
               <Search className="size-5" />
             </div>
-            <h4 className="mt-3.5 text-[15px] font-semibold text-slate-900">
+            <h4 className="mt-3.5 text-[15px] font-semibold text-slate-900 dark:text-zinc-100">
               No matching movements found
             </h4>
-            <p className="mt-1 max-w-sm text-[13px] text-slate-500">
+            <p className="mt-1 max-w-sm text-[13px] text-slate-500 dark:text-zinc-400">
               No shipments match &quot;{searchQuery || selectedStage}&quot;. Check the reference,
               buyer, supplier, forwarder, or reset filters.
             </p>
@@ -1969,9 +2042,9 @@ export const RecentMovements = memo(function RecentMovements() {
                 setSearchQuery("");
                 setSelectedStage("all");
               }}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 cursor-pointer"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-3.5 py-2 text-[12.5px] font-semibold text-slate-700 dark:text-zinc-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
             >
-              <RotateCcw className="size-3.5 text-slate-400" />
+              <RotateCcw className="size-3.5 text-slate-400 dark:text-zinc-500" />
               Clear Search &amp; Filters
             </button>
           </div>
@@ -1981,44 +2054,44 @@ export const RecentMovements = memo(function RecentMovements() {
             <div className="hidden overflow-x-auto md:block -mx-6 sm:-mx-7 px-6 sm:px-7">
               <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-left">
                 <thead>
-                  <tr className="bg-[#ECEEF1] text-[#5E6778]">
-                    <th className="rounded-l-2xl pl-6 pr-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                  <tr className="bg-[#ECEEF1] dark:bg-white/[0.04] text-[#5E6778] dark:text-zinc-400">
+                    <th className="rounded-l-2xl pl-6 pr-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Reference
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Buyer
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Supplier
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Forwarder
                     </th>
-                    <th className="px-3.5 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-3.5 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       POL
                     </th>
-                    <th className="px-3.5 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-3.5 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       POD
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Vessel
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       ETD
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       ETA
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Status
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Total Freight
                     </th>
-                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778]">
+                    <th className="px-4 py-3.5 text-[13px] font-medium tracking-normal text-[#5E6778] dark:text-zinc-400">
                       Age
                     </th>
-                    <th className="rounded-r-2xl pr-6 pl-2 py-3.5 text-right text-[13px] font-medium text-[#5E6778] w-12">
+                    <th className="rounded-r-2xl pr-6 pl-2 py-3.5 text-right text-[13px] font-medium text-[#5E6778] dark:text-zinc-400 w-12">
                       <span className="sr-only">Actions</span>
                     </th>
                   </tr>
@@ -2058,47 +2131,36 @@ export const RecentMovements = memo(function RecentMovements() {
               totalItems={filteredMovements.length}
               pageSize={PAGE_SIZE}
               itemName="movements"
-              className="mt-2 pt-2 border-t border-slate-100"
+              className="mt-2 pt-2 border-t border-slate-100 dark:border-white/10"
             />
           </>
         )}
       </section>
 
-      {isDrawerOpen && (
+      {isUploadModalOpen && (
         <Suspense fallback={null}>
-          <MovementLifecycleDrawer
-            isOpen={isDrawerOpen}
-            onClose={() => setIsDrawerOpen(false)}
-            bookingId={selectedBookingId}
-            initialReference={selectedRef}
-            initialBooking={selectedBooking}
-            onMovementUpdated={() => {
+          <ExcelBookingUploadModal
+            isOpen={isUploadModalOpen}
+            onClose={() => setIsUploadModalOpen(false)}
+            existingBookings={bookings}
+            onUploadSuccess={() => {
               refetch();
             }}
           />
         </Suspense>
       )}
 
-      {isUploadModalOpen && (
-        <ExcelBookingUploadModal
-          isOpen={isUploadModalOpen}
-          onClose={() => setIsUploadModalOpen(false)}
-          existingBookings={bookings}
-          onUploadSuccess={() => {
-            refetch();
-          }}
-        />
-      )}
-
       {editingMovement && (
-        <EditMovementModal
-          isOpen={Boolean(editingMovement)}
-          onClose={() => setEditingMovement(null)}
-          movement={editingMovement}
-          onUpdated={() => {
-            refetch();
-          }}
-        />
+        <Suspense fallback={null}>
+          <EditMovementModal
+            isOpen={Boolean(editingMovement)}
+            onClose={() => setEditingMovement(null)}
+            movement={editingMovement}
+            onUpdated={() => {
+              refetch();
+            }}
+          />
+        </Suspense>
       )}
     </>
   );
@@ -2106,7 +2168,6 @@ export const RecentMovements = memo(function RecentMovements() {
 
 export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
   const { bookings, isLoading } = useDashboardData();
-  const [selectedMovementRef, setSelectedMovementRef] = useState<string | null>(null);
   const [cutOffList, setCutOffList] = useState<UpcomingCutoffItem[]>(() =>
     getAllUpcomingCutOffs(bookings),
   );
@@ -2147,21 +2208,29 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
 
   return (
     <>
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03)]">
+      <section className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03)] dark:shadow-none">
         <div className="flex items-center justify-between">
-          <h3 className="text-[18px] font-semibold text-slate-900">Upcoming Cut-offs</h3>
-          <span className="text-[11.5px] font-medium text-slate-400">By Movement</span>
+          <h3 className="text-[18px] font-semibold text-slate-900 dark:text-zinc-100">
+            Upcoming Cut-offs
+          </h3>
+          <span className="text-[11.5px] font-medium text-slate-400 dark:text-zinc-500">
+            By Movement
+          </span>
         </div>
-        <p className="mt-1 text-[13.5px] text-slate-500">Deadlines in the next few days.</p>
+        <p className="mt-1 text-[13.5px] text-slate-500 dark:text-zinc-400">
+          Deadlines in the next few days.
+        </p>
 
         <div className="mt-5 space-y-2.5">
           {cutOffList.length === 0 ? (
-            <div className="py-8 text-center flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6">
-              <span className="grid size-10 place-items-center rounded-full bg-slate-100 text-slate-400 mb-2">
+            <div className="py-8 text-center flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] p-6">
+              <span className="grid size-10 place-items-center rounded-full bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-zinc-500 mb-2">
                 <Timer className="size-5" />
               </span>
-              <p className="text-xs font-semibold text-slate-700">No Upcoming Cut-Offs</p>
-              <p className="text-[11.5px] text-slate-400 max-w-xs mt-0.5">
+              <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
+                No Upcoming Cut-Offs
+              </p>
+              <p className="text-[11.5px] text-slate-400 dark:text-zinc-500 max-w-xs mt-0.5">
                 Cut-off deadlines extracted from carrier emails and notices will appear here
                 automatically.
               </p>
@@ -2176,20 +2245,26 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
                 return (
                   <button
                     type="button"
-                    onClick={() => setSelectedMovementRef(c.ref)}
+                    onClick={() => {
+                      window.dispatchEvent(
+                        new CustomEvent("nashmia_open_movement_drawer", {
+                          detail: { reference: c.ref },
+                        }),
+                      );
+                    }}
                     key={`cutoff-${c.type}-${c.ref}-${idx}`}
-                    className="w-full text-left flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 transition-colors hover:border-amber-200 hover:bg-amber-50/40 cursor-pointer group"
+                    className="w-full text-left flex items-start gap-3 rounded-xl border border-slate-100 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] p-3.5 transition-colors hover:border-amber-200 dark:hover:border-amber-500/30 hover:bg-amber-50/40 dark:hover:bg-amber-500/10 cursor-pointer group"
                   >
                     <span
                       className={cn(
                         "grid size-9 shrink-0 place-items-center rounded-xl border transition-colors mt-0.5",
                         c.requiresManualReview
-                          ? "border-amber-300 bg-amber-100/80 text-amber-700 group-hover:bg-amber-200/80"
-                          : "border-amber-200/80 bg-amber-50 text-amber-600 group-hover:bg-amber-100/80",
+                          ? "border-amber-300 dark:border-amber-500/30 bg-amber-100/80 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 group-hover:bg-amber-200/80 dark:group-hover:bg-amber-500/25"
+                          : "border-amber-200/80 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 group-hover:bg-amber-100/80 dark:group-hover:bg-amber-500/25",
                       )}
                     >
                       {c.requiresManualReview ? (
-                        <AlertTriangle className="size-[17px] text-amber-700" />
+                        <AlertTriangle className="size-[17px] text-amber-700 dark:text-amber-300" />
                       ) : (
                         <Timer className="size-[17px]" />
                       )}
@@ -2197,24 +2272,24 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="num text-[12.5px] font-bold text-slate-900 group-hover:text-amber-800">
+                        <p className="num text-[12.5px] font-bold text-slate-900 dark:text-zinc-100 group-hover:text-amber-800 dark:group-hover:text-amber-300">
                           {c.ref}
                         </p>
-                        <span className="text-[11px] font-semibold text-slate-700 bg-slate-200/70 px-2 py-0.5 rounded">
+                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 bg-slate-200/70 dark:bg-white/[0.08] px-2 py-0.5 rounded">
                           {c.type}
                         </span>
                         {c.requiresManualReview ? (
                           <span
-                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300/80 px-1.5 py-0.5 rounded shadow-2xs"
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/15 border border-amber-300/80 dark:border-amber-500/30 px-1.5 py-0.5 rounded shadow-2xs"
                             title={
                               c.reviewReason || "Date format is ambiguous or requires manual review"
                             }
                           >
-                            <AlertTriangle className="size-2.5 text-amber-700" />
+                            <AlertTriangle className="size-2.5 text-amber-700 dark:text-amber-300" />
                             <span>Needs Review</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded">
                             <Check className="size-2.5" />
                             <span>Verified</span>
                           </span>
@@ -2226,9 +2301,9 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             title={`Open original Cut-Off PDF: ${c.sourceDocumentName || "Cut-Off Notice"}`}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50/60 transition-colors shadow-2xs"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-[10px] font-semibold text-slate-700 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-500/40 hover:bg-blue-50/60 dark:hover:bg-blue-500/15 transition-colors shadow-2xs"
                           >
-                            <FileText className="size-2.5 text-rose-500" />
+                            <FileText className="size-2.5 text-rose-500 dark:text-rose-400" />
                             <span>View PDF</span>
                             <ExternalLink className="size-2 opacity-60" />
                           </a>
@@ -2237,16 +2312,16 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
 
                       {/* Associated Booking Details Where Available */}
                       {c.bookingDetails && (
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium truncate mt-1">
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium truncate mt-1">
                           {c.bookingDetails.lane && (
-                            <span className="text-slate-700 font-semibold">
+                            <span className="text-slate-700 dark:text-zinc-200 font-semibold">
                               {c.bookingDetails.lane}
                             </span>
                           )}
                           {c.bookingDetails.carrier && <span>· {c.bookingDetails.carrier}</span>}
                           {c.bookingDetails.vessel && <span>· {c.bookingDetails.vessel}</span>}
                           {c.bookingDetails.status && (
-                            <span className="text-[9.5px] px-1 py-0.2 rounded bg-slate-100 text-slate-600 font-normal">
+                            <span className="text-[9.5px] px-1 py-0.2 rounded bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 font-normal">
                               {c.bookingDetails.status}
                             </span>
                           )}
@@ -2256,7 +2331,7 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
                       {/* 48h Reminder Notification Pill if applicable */}
                       {c.reminderDateTime && (
                         <div className="mt-1">
-                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-100/70 px-1.5 py-0.5 rounded">
+                          <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-500/15 px-1.5 py-0.5 rounded">
                             48h: {c.reminderDateTime}
                           </span>
                         </div>
@@ -2264,10 +2339,12 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
                     </div>
 
                     <div className="text-right shrink-0">
-                      <p className="num text-[13px] font-bold text-slate-900">
+                      <p className="num text-[13px] font-bold text-slate-900 dark:text-zinc-100">
                         {hasExplicitTime ? `${c.date} · ${c.time}` : c.date}
                       </p>
-                      <p className="text-[11px] font-semibold text-[#0FA3B1] mt-0.5">{c.in}</p>
+                      <p className="text-[11px] font-semibold text-slate-900 dark:text-zinc-300 mt-0.5">
+                        {c.in}
+                      </p>
                     </div>
                   </button>
                 );
@@ -2277,7 +2354,7 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
                 <div className="pt-2 text-center">
                   <Link
                     to="/requests"
-                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#0FA3B1] hover:underline"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-slate-900 dark:text-zinc-200 hover:underline"
                   >
                     <span>View all {cutOffList.length} upcoming deadlines</span>
                     <ArrowRight className="size-3" />
@@ -2288,25 +2365,17 @@ export const UpcomingCutoffs = memo(function UpcomingCutoffs() {
           )}
         </div>
       </section>
-
-      {selectedMovementRef && (
-        <Suspense fallback={null}>
-          <MovementLifecycleDrawer
-            isOpen={Boolean(selectedMovementRef)}
-            onClose={() => setSelectedMovementRef(null)}
-            initialReference={selectedMovementRef}
-          />
-        </Suspense>
-      )}
     </>
   );
 });
 
 export const QuickActions = memo(function QuickActions() {
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03)]">
-      <h3 className="text-[18px] font-semibold text-slate-900">Quick Actions</h3>
-      <p className="mt-1 text-[13.5px] text-slate-500">Start a common operation.</p>
+    <section className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 shadow-[0_2px_10px_-2px_rgba(0,0,0,0.03)] dark:shadow-none">
+      <h3 className="text-[18px] font-semibold text-slate-900 dark:text-zinc-100">Quick Actions</h3>
+      <p className="mt-1 text-[13.5px] text-slate-500 dark:text-zinc-400">
+        Start a common operation.
+      </p>
       <div className="mt-5 grid grid-cols-2 gap-2.5">
         {quickActions.map((a) => {
           const Icon = iconMap[a.icon] ?? Plus;
@@ -2315,12 +2384,14 @@ export const QuickActions = memo(function QuickActions() {
               <Link
                 key={a.label}
                 to="/new-booking"
-                className="group flex flex-col items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-4 transition-colors hover:border-slate-200 hover:bg-slate-50"
+                className="group flex flex-col items-start gap-3 rounded-xl border border-slate-100 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] p-4 transition-colors hover:border-slate-200 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06]"
               >
-                <span className="grid size-9 place-items-center rounded-xl border border-[#C7E8E8] bg-[#E8F5F6] text-[#0FA3B1] transition-transform duration-150 group-hover:scale-105">
+                <span className="grid size-9 place-items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.06] text-slate-900 dark:text-zinc-100 transition-transform duration-150 group-hover:scale-105">
                   <Icon className="size-[17px]" />
                 </span>
-                <span className="text-[13px] font-semibold text-slate-800">{a.label}</span>
+                <span className="text-[13px] font-semibold text-slate-800 dark:text-zinc-200">
+                  {a.label}
+                </span>
               </Link>
             );
           }
@@ -2328,12 +2399,14 @@ export const QuickActions = memo(function QuickActions() {
             <button
               key={a.label}
               type="button"
-              className="group flex flex-col items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-4 transition-colors hover:border-slate-200 hover:bg-slate-50"
+              className="group flex flex-col items-start gap-3 rounded-xl border border-slate-100 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] p-4 transition-colors hover:border-slate-200 dark:hover:border-white/20 hover:bg-slate-50 dark:hover:bg-white/[0.06]"
             >
-              <span className="grid size-9 place-items-center rounded-xl border border-[#C7E8E8] bg-[#E8F5F6] text-[#0FA3B1] transition-transform duration-150 group-hover:scale-105">
+              <span className="grid size-9 place-items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.06] text-slate-900 dark:text-zinc-100 transition-transform duration-150 group-hover:scale-105">
                 <Icon className="size-[17px]" />
               </span>
-              <span className="text-[13px] font-semibold text-slate-800">{a.label}</span>
+              <span className="text-[13px] font-semibold text-slate-800 dark:text-zinc-200">
+                {a.label}
+              </span>
             </button>
           );
         })}

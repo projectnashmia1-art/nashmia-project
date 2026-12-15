@@ -1,8 +1,6 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
-  ChevronLeft,
-  ChevronRight,
   ClipboardList,
   Container,
   FileText,
@@ -17,14 +15,17 @@ import {
   Users,
   Warehouse,
   X,
+  Moon,
+  Sun,
   type LucideIcon,
 } from "lucide-react";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, memo } from "react";
+import { AnimatePresence, motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { useNotifications } from "@/lib/notifications-context";
-import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
+import { useTheme } from "@/lib/theme-context";
 
 export type NavItem = {
   label: string;
@@ -41,7 +42,7 @@ export type NavSection = {
   items: NavItem[];
 };
 
-export const NAVIGATION_SECTIONS: NavSection[] = [
+const NAVIGATION_SECTIONS: NavSection[] = [
   {
     title: "Overview",
     items: [
@@ -143,68 +144,34 @@ export const NAVIGATION_SECTIONS: NavSection[] = [
   },
 ];
 
-/**
- * Brand Logo Mark - Circular Pill Container matching reference aesthetic
- */
-function BrandMark({ collapsed }: { collapsed?: boolean }) {
+function BrandLogoMark() {
   return (
-    <div className="relative flex items-center gap-3 select-none">
-      <div
-        className={cn(
-          "relative grid size-9.5 shrink-0 place-items-center rounded-full bg-white text-slate-900 border border-slate-200/80 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-transform duration-200 group-hover:scale-105",
-          collapsed && "mx-auto",
-        )}
-      >
-        {/* Minimal Geometric / Maritime Brand Symbol */}
-        <svg
-          viewBox="0 0 24 24"
-          className="size-4.5 text-slate-900"
-          fill="none"
-          strokeWidth="2.2"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="8" height="8" rx="2" />
-          <rect x="13" y="13" width="8" height="8" rx="2" />
-          <path d="M7 11v6a2 2 0 0 0 2 2h6" />
-        </svg>
-        <span className="absolute bottom-0.5 right-0.5 size-2 rounded-full border-2 border-white bg-emerald-500 shadow-2xs" />
-      </div>
-
-      {!collapsed && (
-        <div className="flex min-w-0 flex-col overflow-hidden text-left transition-opacity duration-200">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[13.5px] font-extrabold tracking-[0.06em] text-slate-900">
-              NASHMIA
-            </span>
-            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[8.5px] font-bold tracking-wider text-slate-600">
-              LOGISTICS
-            </span>
-          </div>
-          <span className="text-[10.5px] font-medium text-slate-400 truncate">
-            Container Operations
-          </span>
-        </div>
-      )}
-    </div>
+    <svg
+      viewBox="0 0 24 24"
+      className="size-[18px] shrink-0 text-slate-900 dark:text-zinc-100"
+      fill="none"
+      strokeWidth="2"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="8" height="8" rx="2" />
+      <rect x="13" y="13" width="8" height="8" rx="2" />
+      <path d="M7 11v6a2 2 0 0 0 2 2h6" />
+    </svg>
   );
 }
 
-/**
- * Determines whether a navigation item is active based on exact or nested path
- */
-function isItemActive(item: NavItem, currentPath: string): boolean {
+function isItemActive(item: NavItem, currentPath: string, currentHash: string): boolean {
   if (!item.href) return false;
 
-  // Root Dashboard vs Bookings disambiguation
   if (item.href === "/") {
     if (item.label === "Dashboard") {
-      return currentPath === "/" && !window.location.hash.includes("booking");
+      return currentPath === "/" && !currentHash.includes("booking");
     }
     if (item.label === "Bookings") {
-      return currentPath === "/" && window.location.hash.includes("booking");
+      return currentPath === "/" && currentHash.includes("booking");
     }
     return currentPath === "/";
   }
@@ -213,133 +180,66 @@ function isItemActive(item: NavItem, currentPath: string): boolean {
     return currentPath === item.href;
   }
 
-  // Nested routes, dynamic child routes (e.g. /requests/xyz, /documents/xyz)
   return currentPath === item.href || currentPath.startsWith(`${item.href}/`);
 }
 
+type RailHoverState = {
+  label: string;
+  top: number;
+  badge?: string | number;
+};
+
 /**
- * Navigation Row Component - Smooth, Reference-Inspired Circular Icon Navigation
+ * Minimal Drawer Navigation Row (Icon + Text + Quiet Tabular Count)
  */
-function NavRow({
+const DrawerNavRow = memo(function DrawerNavRow({
   item,
-  collapsed,
-  onNavigate,
+  isActive,
   dynamicBadge,
+  tabIndex,
+  onNavigate,
 }: {
   item: NavItem;
-  collapsed: boolean;
-  onNavigate?: () => void;
+  isActive: boolean;
   dynamicBadge?: string | number;
+  tabIndex?: number;
+  onNavigate?: () => void;
 }) {
   const Icon = item.icon;
-  const location = useLocation();
-  const currentPath = location.pathname;
-  const isActive = isItemActive(item, currentPath);
-
   const displayBadge = dynamicBadge ?? item.badge;
 
-  // Collapsed Mode: Perfectly Centered Circular Icon Rail
-  if (collapsed) {
-    return (
-      <div className="relative group/nav flex justify-center py-0.5">
-        <Link
-          to={item.href}
-          onClick={onNavigate}
-          aria-label={item.label}
-          aria-current={isActive ? "page" : undefined}
-          className={cn(
-            "relative flex size-9.5 items-center justify-center rounded-full transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2",
-            isActive
-              ? "bg-slate-950 text-white shadow-[0_4px_12px_rgba(0,0,0,0.18)] scale-100 ring-1 ring-black/10"
-              : "bg-white text-slate-600 border border-slate-200/70 shadow-2xs hover:bg-slate-50 hover:text-slate-950 hover:border-slate-300 hover:shadow-xs hover:scale-105 active:scale-95",
-          )}
-        >
-          <Icon
-            className={cn(
-              "size-4 shrink-0 transition-transform duration-200 group-hover/nav:scale-105",
-              isActive ? "text-white" : "text-slate-600 group-hover/nav:text-slate-900",
-            )}
-            strokeWidth={isActive ? 2.2 : 1.9}
-          />
-
-          {/* Badge Dot for Collapsed Mode */}
-          {Boolean(displayBadge) && (
-            <span
-              className={cn(
-                "absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full text-[8.5px] font-bold shadow-xs ring-2 ring-white",
-                isActive ? "bg-amber-400 text-slate-950 font-extrabold" : "bg-slate-950 text-white",
-              )}
-            >
-              {displayBadge}
-            </span>
-          )}
-        </Link>
-
-        {/* Floating Tooltip positioned immediately to the right */}
-        <div
-          role="tooltip"
-          className="pointer-events-none fixed left-[78px] z-50 hidden rounded-2xl bg-slate-900 px-3 py-1.5 text-left text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md transition-all duration-150 group-hover/nav:flex group-hover/nav:items-center group-hover/nav:gap-2 group-focus-within/nav:flex"
-        >
-          <div className="flex flex-col">
-            <span className="text-[12px] font-semibold text-white whitespace-nowrap">
-              {item.label}
-            </span>
-            {item.description && (
-              <span className="text-[10px] font-normal text-slate-300 whitespace-nowrap">
-                {item.description}
-              </span>
-            )}
-          </div>
-          {Boolean(displayBadge) && (
-            <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[9px] font-bold text-white">
-              {displayBadge}
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // Expanded Mode: Soft Pill Row with circular icon button on the left
   return (
     <Link
       to={item.href}
+      tabIndex={tabIndex}
       onClick={onNavigate}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "group/nav relative flex h-10 items-center gap-2.5 rounded-2xl px-2 text-[13px] font-medium transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 overflow-hidden",
+        "group relative flex h-10 items-center gap-3 rounded-lg px-2.5 text-[13.5px] transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30",
         isActive
-          ? "bg-slate-100/90 text-slate-950 font-semibold shadow-2xs ring-1 ring-slate-200/70"
-          : "text-slate-600 hover:bg-slate-50/80 hover:text-slate-950",
+          ? "bg-slate-100/90 dark:bg-white/10 font-medium text-slate-950 dark:text-white"
+          : "font-normal text-slate-600 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-white/5 hover:text-slate-950 dark:hover:text-zinc-100",
       )}
     >
-      {/* Circular Icon Pill matching reference */}
-      <div
+      <Icon
         className={cn(
-          "grid size-8 shrink-0 place-items-center rounded-full transition-all duration-200",
+          "size-[17px] shrink-0 transition-colors duration-150",
           isActive
-            ? "bg-slate-950 text-white shadow-xs ring-1 ring-black/10 scale-100"
-            : "bg-white text-slate-600 border border-slate-200/80 shadow-2xs group-hover/nav:border-slate-300 group-hover/nav:text-slate-950 group-hover/nav:shadow-xs",
+            ? "text-slate-950 dark:text-white"
+            : "text-slate-400 dark:text-zinc-500 group-hover:text-slate-700 dark:group-hover:text-zinc-200",
         )}
-      >
-        <Icon
-          className={cn(
-            "size-3.5 shrink-0 transition-transform duration-200 group-hover/nav:scale-105",
-            isActive ? "text-white" : "text-slate-600 group-hover/nav:text-slate-900",
-          )}
-          strokeWidth={isActive ? 2.2 : 1.9}
-        />
-      </div>
+        strokeWidth={isActive ? 2 : 1.65}
+      />
 
       <span className="min-w-0 flex-1 truncate whitespace-nowrap">{item.label}</span>
 
       {Boolean(displayBadge) && (
         <span
           className={cn(
-            "ml-auto flex h-4 min-w-4 items-center justify-center rounded-full px-1.5 text-[9.5px] font-bold tracking-tight transition-colors duration-150 shrink-0",
+            "ml-auto shrink-0 text-[11.5px] font-medium tabular-nums",
             isActive
-              ? "bg-slate-950 text-white shadow-2xs"
-              : "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 group-hover/nav:bg-slate-200 group-hover/nav:text-slate-900",
+              ? "text-slate-900 dark:text-zinc-100"
+              : "text-slate-400 dark:text-zinc-500 group-hover:text-slate-600 dark:group-hover:text-zinc-300",
           )}
         >
           {displayBadge}
@@ -347,25 +247,121 @@ function NavRow({
       )}
     </Link>
   );
-}
+});
 
 /**
- * Sidebar Body - Shared between Desktop Fixed and Mobile Drawer
+ * Minimal Desktop Slim Rail Item (Pure Icon, Zero Capsule Clutter)
  */
-function SidebarBody({
-  collapsed,
-  onToggle,
-  showToggle = true,
-  onNavigate,
+const RailNavItem = memo(function RailNavItem({
+  item,
+  isActive,
+  dynamicBadge,
+  onHover,
+  onLeave,
 }: {
-  collapsed: boolean;
-  onToggle?: () => void;
-  showToggle?: boolean;
-  onNavigate?: () => void;
+  item: NavItem;
+  isActive: boolean;
+  dynamicBadge?: string | number;
+  onHover: (state: RailHoverState) => void;
+  onLeave: () => void;
 }) {
+  const Icon = item.icon;
+  const displayBadge = dynamicBadge ?? item.badge;
+
+  const handleMouseEnter = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    onHover({
+      label: item.label,
+      top: rect.top + rect.height / 2,
+      badge: displayBadge,
+    });
+  };
+
+  return (
+    <Link
+      to={item.href}
+      aria-label={item.label}
+      aria-current={isActive ? "page" : undefined}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={onLeave}
+      onFocus={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        onHover({
+          label: item.label,
+          top: rect.top + rect.height / 2,
+          badge: displayBadge,
+        });
+      }}
+      onBlur={onLeave}
+      className={cn(
+        "group relative flex size-10 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.94] outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30",
+        isActive
+          ? "bg-slate-100 dark:bg-white/10 text-slate-950 dark:text-white"
+          : "text-slate-500 dark:text-zinc-400 hover:bg-slate-50 dark:hover:bg-white/5 hover:text-slate-950 dark:hover:text-zinc-100",
+      )}
+    >
+      <Icon className="size-[18px] shrink-0" strokeWidth={isActive ? 2 : 1.65} />
+
+      {Boolean(displayBadge) && (
+        <span
+          aria-hidden="true"
+          className="absolute right-2 top-2 size-1.5 rounded-full bg-slate-900 dark:bg-white"
+        />
+      )}
+    </Link>
+  );
+});
+
+/**
+ * Unified Minimal White Navigation System:
+ * - Slim static 60px white rail on desktop (`lg+`) so page content never shifts/reflows
+ * - Fast compositor-only slide-over drawer (`z-50`) that glides over the website when opened on desktop or mobile
+ */
+export const AppSidebar = memo(function AppSidebar({
+  open: controlledOpen,
+  onOpenChange,
+  // Legacy optional props preserved for backwards compatibility
+  collapsed: _collapsed,
+  onToggle,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  collapsed?: boolean;
+  onToggle?: () => void;
+} = {}) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (isControlled) {
+        onOpenChange?.(next);
+      } else {
+        setInternalOpen(next);
+      }
+    },
+    [isControlled, onOpenChange],
+  );
+
+  const handleOpenDrawer = useCallback(() => {
+    setOpen(true);
+    onToggle?.();
+  }, [setOpen, onToggle]);
+
+  const handleCloseDrawer = useCallback(() => {
+    setOpen(false);
+  }, [setOpen]);
+
+  const location = useLocation();
   const navigate = useNavigate();
   const { profile, user, signOut } = useAuth();
   const { unreadCount } = useNotifications();
+  const { resolvedTheme, toggleTheme } = useTheme();
+  const [hoveredRail, setHoveredRail] = useState<RailHoverState | null>(null);
+
+  const currentPath = location.pathname;
+  const currentHash = location.hash ?? "";
 
   const displayName =
     profile?.full_name ||
@@ -375,11 +371,33 @@ function SidebarBody({
     profile?.role ||
     (user?.user_metadata?.role as string) ||
     "OPERATIONS"
-  ).toUpperCase();
-  const userEmail = profile?.email || user?.email || "";
-  const initial = (displayName.charAt(0) || userEmail.charAt(0) || "N").toUpperCase();
+  ).toLowerCase();
+  const initial = (displayName.charAt(0) || user?.email?.charAt(0) || "N").toUpperCase();
+
+  // Close drawer on Escape key
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, setOpen]);
+
+  // Lock body scroll only on mobile viewports while overlay is open
+  useEffect(() => {
+    if (!open || typeof window === "undefined" || window.innerWidth >= 1024) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
   const handleLogout = async () => {
+    setOpen(false);
     try {
       await signOut();
       toast.success("Signed out successfully");
@@ -390,278 +408,252 @@ function SidebarBody({
     }
   };
 
+  const getDynamicBadge = (item: NavItem) => {
+    if (item.label === "Emails" && unreadCount > 0) {
+      return unreadCount;
+    }
+    return item.badge;
+  };
+
+  const drawerTabIndex = open ? undefined : -1;
+
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-white/95 rounded-[26px] border border-slate-200/80 shadow-[0_4px_24px_rgba(0,0,0,0.03)] text-slate-700 antialiased select-none backdrop-blur-md">
-      {/* TOP BRAND AREA */}
-      <div
-        className={cn(
-          "relative z-10 flex h-14 shrink-0 items-center px-3 border-b border-slate-100/80",
-          collapsed ? "justify-center px-1" : "justify-between",
-        )}
+    <>
+      {/* Desktop Static Slim Rail (60px, zero layout shift) */}
+      <aside
+        aria-label="Quick Navigation Rail"
+        className="fixed inset-y-0 left-0 z-30 hidden h-[100dvh] w-[60px] flex-col bg-white dark:bg-[#0C0E12] border-r border-slate-200/80 dark:border-white/10 select-none lg:flex"
       >
-        <Link
-          to="/"
-          onClick={onNavigate}
-          aria-label="Nashmia Logistics Home"
-          className="group flex items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded-2xl"
-        >
-          <BrandMark collapsed={collapsed} />
-        </Link>
-
-        {!collapsed && showToggle && (
+        {/* Top Trigger: Opens full navigation drawer over the website */}
+        <div className="flex h-14 shrink-0 items-center justify-center border-b border-slate-100 dark:border-white/10">
           <button
             type="button"
-            onClick={onToggle}
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            className="grid size-7.5 place-items-center rounded-full text-slate-400 transition-all hover:bg-slate-100 hover:text-slate-800 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-slate-900 border border-slate-100 hover:border-slate-200 shadow-2xs"
+            onClick={handleOpenDrawer}
+            aria-label="Open navigation menu"
+            title="Open menu"
+            className="flex size-9 items-center justify-center rounded-lg text-slate-600 dark:text-zinc-400 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30"
           >
-            <ChevronLeft className="size-3.5" />
-          </button>
-        )}
-      </div>
-
-      {/* COLLAPSED EXPAND TOGGLE */}
-      {collapsed && showToggle && (
-        <div className="flex justify-center py-1.5 border-b border-slate-100/80 bg-slate-50/40">
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label="Expand sidebar"
-            title="Expand sidebar"
-            className="grid size-7.5 place-items-center rounded-full text-slate-400 transition-all hover:bg-slate-950 hover:text-white cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-slate-900 border border-slate-200/70 shadow-2xs hover:scale-105"
-          >
-            <ChevronRight className="size-3.5" />
+            <Menu className="size-[18px]" strokeWidth={1.75} />
           </button>
         </div>
-      )}
 
-      {/* NAVIGATION SECTIONS: Vertical Icon Rail matching reference */}
-      <nav
-        aria-label="Primary Navigation"
+        {/* Minimal Vertical Icon List */}
+        <nav
+          aria-label="Rail Navigation"
+          className="flex-1 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-1 [scrollbar-width:none]"
+        >
+          {NAVIGATION_SECTIONS.flatMap((section) => section.items).map((item) => (
+            <RailNavItem
+              key={item.label}
+              item={item}
+              isActive={isItemActive(item, currentPath, currentHash)}
+              dynamicBadge={getDynamicBadge(item)}
+              onHover={setHoveredRail}
+              onLeave={() => setHoveredRail(null)}
+            />
+          ))}
+        </nav>
+
+        {/* Minimal Footer Theme Toggle & Avatar */}
+        <div className="flex shrink-0 flex-col items-center gap-2 border-t border-slate-100 dark:border-white/10 py-3">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={resolvedTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            onMouseEnter={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setHoveredRail({
+                label: resolvedTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode",
+                top: rect.top + rect.height / 2,
+              });
+            }}
+            onMouseLeave={() => setHoveredRail(null)}
+            className="flex size-9 items-center justify-center rounded-lg text-slate-500 dark:text-zinc-400 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-950 dark:hover:text-white cursor-pointer outline-none"
+          >
+            {resolvedTheme === "dark" ? (
+              <Sun className="size-[17px]" strokeWidth={1.75} />
+            ) : (
+              <Moon className="size-[17px]" strokeWidth={1.75} />
+            )}
+          </button>
+
+          <Link
+            to="/settings"
+            aria-label={`Settings - ${displayName}`}
+            onMouseEnter={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setHoveredRail({
+                label: `${displayName} · Settings`,
+                top: rect.top + rect.height / 2,
+              });
+            }}
+            onMouseLeave={() => setHoveredRail(null)}
+            className="flex size-9 items-center justify-center rounded-lg bg-slate-100 dark:bg-white/10 text-[12px] font-semibold text-slate-800 dark:text-zinc-100 transition-colors duration-150 hover:bg-slate-200/80 dark:hover:bg-white/15 outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30"
+          >
+            {initial}
+          </Link>
+        </div>
+
+        {/* Unclipped Floating Tooltip for Rail Icons */}
+        <AnimatePresence>
+          {hoveredRail && !open && (
+            <motion.div
+              key={hoveredRail.label}
+              role="tooltip"
+              initial={{ opacity: 0, x: -4, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -4, scale: 0.96 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              style={{ top: hoveredRail.top }}
+              className="pointer-events-none fixed left-[68px] z-40 flex -translate-y-1/2 items-center gap-2 rounded-md bg-slate-900 dark:bg-zinc-800 dark:border dark:border-white/10 px-2.5 py-1 text-[12px] font-medium text-white shadow-md whitespace-nowrap"
+            >
+              <span>{hoveredRail.label}</span>
+              {Boolean(hoveredRail.badge) && (
+                <span className="text-[11px] font-normal text-slate-300 dark:text-zinc-400 tabular-nums">
+                  {hoveredRail.badge}
+                </span>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </aside>
+
+      {/* Lightweight Scrim Overlay (GPU opacity only, zero blur lag) */}
+      <div
+        aria-hidden="true"
+        onClick={handleCloseDrawer}
         className={cn(
-          "relative z-10 flex-1 overflow-y-auto overscroll-contain py-2 scroll-smooth [scrollbar-width:thin] [scrollbar-color:rgba(100,116,139,0.2)_transparent]",
-          collapsed ? "px-1.5 space-y-1" : "px-2.5 space-y-2.5",
+          "fixed inset-0 z-40 bg-slate-950/15 dark:bg-black/60 transition-opacity duration-240 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none",
+        )}
+      />
+
+      {/* Slide-Over Sidebar Drawer (slides smoothly over the website at z-50) */}
+      <aside
+        aria-label="Main Navigation"
+        aria-hidden={!open}
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[256px] max-w-[82vw] flex-col bg-white dark:bg-[#0C0E12] border-r border-slate-200/90 dark:border-white/10 shadow-[16px_0_40px_-8px_rgba(15,23,42,0.12)] dark:shadow-[16px_0_48px_-8px_rgba(0,0,0,0.7)] text-slate-700 dark:text-zinc-300 antialiased select-none transition-transform duration-280 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform",
+          open ? "translate-x-0 pointer-events-auto" : "-translate-x-full pointer-events-none",
         )}
       >
-        {NAVIGATION_SECTIONS.map((section) => (
-          <div key={section.title} className="space-y-0.5">
-            {!collapsed && (
-              <div className="px-2 pb-0.5 pt-1">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-400 select-none">
+        {/* Drawer Header */}
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 dark:border-white/10 px-4">
+          <Link
+            to="/"
+            tabIndex={drawerTabIndex}
+            onClick={handleCloseDrawer}
+            aria-label="Nashmia Operations Home"
+            className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30"
+          >
+            <BrandLogoMark />
+            <span className="text-[14.5px] font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
+              Nashmia
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            tabIndex={drawerTabIndex}
+            onClick={handleCloseDrawer}
+            aria-label="Close navigation menu"
+            className="flex size-8 items-center justify-center rounded-lg text-slate-400 dark:text-zinc-400 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30"
+          >
+            <X className="size-4" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {/* Minimal Navigation Sections */}
+        <nav
+          aria-label="Primary Navigation"
+          className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-4 [scrollbar-width:thin] [scrollbar-color:rgba(100,116,139,0.2)_transparent]"
+        >
+          {NAVIGATION_SECTIONS.map((section) => (
+            <div key={section.title} className="space-y-0.5">
+              <div className="px-2.5 pb-1">
+                <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">
                   {section.title}
                 </span>
               </div>
-            )}
 
-            <div className="space-y-0.5">
-              {section.items.map((item) => (
-                <NavRow
-                  key={item.label}
-                  item={item}
-                  collapsed={collapsed}
-                  onNavigate={onNavigate}
-                  dynamicBadge={
-                    item.label === "Requests"
-                      ? item.badge
-                      : item.label === "Emails" && unreadCount > 0
-                        ? unreadCount
-                        : item.badge
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </nav>
-
-      {/* BOTTOM USER AREA & SETTINGS MATCHING REFERENCE */}
-      <div className="relative z-10 p-2 border-t border-slate-100/80 bg-slate-50/30">
-        {collapsed ? (
-          <div className="group/user relative flex flex-col items-center gap-1.5">
-            {/* Circular Profile Avatar matching reference portrait bottom pill */}
-            <Link
-              to="/settings"
-              onClick={onNavigate}
-              aria-label={`User Settings - ${displayName} (${userRole})`}
-              className="relative flex size-9 items-center justify-center rounded-full bg-slate-950 font-bold text-xs text-white shadow-[0_3px_10px_rgba(0,0,0,0.16)] transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-slate-900 border-2 border-white"
-            >
-              {initial}
-              <span className="absolute bottom-0 right-0 size-2 rounded-full border border-white bg-emerald-500 shadow-2xs" />
-            </Link>
-
-            {/* User Tooltip for Collapsed Mode */}
-            <div
-              role="tooltip"
-              className="pointer-events-none fixed left-[78px] bottom-3.5 z-50 hidden rounded-2xl bg-slate-900 p-3 text-white shadow-2xl ring-1 ring-white/10 backdrop-blur-md transition-all group-hover/user:block"
-            >
-              <p className="text-[12px] font-bold text-white leading-tight">{displayName}</p>
-              <p className="text-[10px] font-medium text-slate-300">{userEmail}</p>
-              <span className="mt-1.5 inline-block rounded-full bg-white/15 px-2 py-0.5 text-[9px] font-bold text-slate-200">
-                {userRole}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 rounded-2xl bg-white p-1.5 border border-slate-200/70 shadow-2xs transition-all hover:border-slate-300">
-            <Link
-              to="/settings"
-              onClick={onNavigate}
-              className="group/profile flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-slate-900 rounded-xl p-0.5"
-            >
-              <div className="relative grid size-7.5 shrink-0 place-items-center rounded-full bg-slate-950 text-[11px] font-bold text-white shadow-2xs">
-                {initial}
-                <span className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full border border-white bg-emerald-500" />
+              <div className="space-y-0.5">
+                {section.items.map((item) => (
+                  <DrawerNavRow
+                    key={item.label}
+                    item={item}
+                    isActive={isItemActive(item, currentPath, currentHash)}
+                    dynamicBadge={getDynamicBadge(item)}
+                    tabIndex={drawerTabIndex}
+                    onNavigate={handleCloseDrawer}
+                  />
+                ))}
               </div>
+            </div>
+          ))}
+        </nav>
+
+        {/* Minimal User Footer */}
+        <div className="shrink-0 border-t border-slate-100 dark:border-white/10 p-3 space-y-2">
+          {/* Quick Theme Row */}
+          <button
+            type="button"
+            tabIndex={drawerTabIndex}
+            onClick={toggleTheme}
+            className="flex w-full items-center justify-between rounded-lg border border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.04] px-2.5 py-1.5 text-[12px] font-medium text-slate-700 dark:text-zinc-300 transition-colors hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              {resolvedTheme === "dark" ? (
+                <Moon className="size-3.5 text-zinc-300" />
+              ) : (
+                <Sun className="size-3.5 text-amber-500" />
+              )}
+              <span>{resolvedTheme === "dark" ? "Dark Mode" : "Light Mode"}</span>
+            </span>
+            <span className="text-[10.5px] font-semibold text-slate-400 dark:text-zinc-500">
+              Switch
+            </span>
+          </button>
+
+          <div className="flex items-center justify-between gap-2">
+            <Link
+              to="/settings"
+              tabIndex={drawerTabIndex}
+              onClick={handleCloseDrawer}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1.5 transition-colors duration-150 hover:bg-slate-50 dark:hover:bg-white/5 outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white/30"
+            >
+              <span className="flex size-7.5 shrink-0 items-center justify-center rounded-md bg-slate-100 dark:bg-white/10 text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100">
+                {initial}
+              </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-semibold text-slate-900 leading-tight">
+                <p className="truncate text-[12.5px] font-medium text-slate-900 dark:text-zinc-100 leading-tight">
                   {displayName}
                 </p>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] font-medium text-slate-400 capitalize truncate">
-                    {userRole.toLowerCase()}
-                  </span>
-                </div>
+                <p className="truncate text-[11px] text-slate-400 dark:text-zinc-500 capitalize leading-tight">
+                  {userRole}
+                </p>
               </div>
             </Link>
 
             <button
               type="button"
+              tabIndex={drawerTabIndex}
               onClick={handleLogout}
               title="Sign out"
               aria-label="Sign out"
-              className="grid size-7 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-500 border border-transparent hover:border-rose-100"
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-slate-400 dark:text-zinc-500 transition-colors duration-150 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
-              <LogOut className="size-3" />
+              <LogOut className="size-4" strokeWidth={1.75} />
             </button>
           </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Desktop AppSidebar (Fixed Full-Height Sticky Floating Card Layout)
- */
-export function AppSidebar({
-  collapsed: propCollapsed,
-  onToggle: propOnToggle,
-}: {
-  collapsed?: boolean;
-  onToggle?: () => void;
-} = {}) {
-  const [hookCollapsed, hookToggle] = useSidebarCollapsed();
-  const isControlled = propCollapsed !== undefined;
-  const collapsed = isControlled ? propCollapsed : hookCollapsed;
-  const onToggle = propOnToggle ?? hookToggle;
-
-  return (
-    <aside
-      aria-label="Main Navigation"
-      style={{
-        width: collapsed ? 72 : 260,
-        willChange: "width",
-      }}
-      className={cn(
-        "fixed inset-y-0 left-0 z-30 isolate hidden h-screen h-[100dvh] flex-col p-2 transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] lg:flex",
-      )}
-    >
-      <SidebarBody collapsed={collapsed} onToggle={onToggle} />
-    </aside>
-  );
-}
-
-/**
- * Mobile Sidebar Drawer (Off-Canvas Sheet)
- */
-export function MobileSidebar({
-  open: controlledOpen,
-  onOpenChange,
-}: {
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-} = {}) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const isControlled = controlledOpen !== undefined;
-  const open = isControlled ? controlledOpen : internalOpen;
-
-  const setOpen = useCallback(
-    (val: boolean) => {
-      if (isControlled) {
-        onOpenChange?.(val);
-      } else {
-        setInternalOpen(val);
-      }
-    },
-    [isControlled, onOpenChange],
-  );
-
-  // Close mobile drawer on Escape key
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, setOpen]);
-
-  // Lock body scroll when mobile drawer is open
-  useEffect(() => {
-    if (!open) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
-  }, [open]);
-
-  return (
-    <>
-      {!isControlled && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Open navigation menu"
-          className="fixed bottom-5 left-5 z-40 grid size-11 place-items-center rounded-full bg-slate-950 text-white shadow-lg ring-2 ring-white lg:hidden cursor-pointer active:scale-95 transition-transform"
-        >
-          <Menu className="size-5" />
-        </button>
-      )}
-
-      {/* Backdrop overlay */}
-      <div
-        onClick={() => setOpen(false)}
-        aria-hidden="true"
-        className={cn(
-          "fixed inset-0 z-40 bg-slate-900/30 backdrop-blur-xs transition-opacity duration-250 lg:hidden",
-          open ? "opacity-100" : "pointer-events-none opacity-0 invisible",
-        )}
-      />
-
-      {/* Off-canvas mobile navigation drawer */}
-      <aside
-        aria-label="Mobile Navigation"
-        className={cn(
-          "fixed inset-y-0 left-0 z-40 isolate flex h-full h-[100dvh] w-[270px] max-w-[85vw] flex-col p-2.5 transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] lg:hidden",
-          open ? "translate-x-0" : "-translate-x-full pointer-events-none",
-        )}
-      >
-        {/* Mobile close button */}
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label="Close navigation"
-          className="absolute right-5 top-5 z-20 grid size-7.5 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-800 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-slate-900 border border-slate-200/80 bg-white shadow-2xs"
-        >
-          <X className="size-3.5" />
-        </button>
-
-        <SidebarBody collapsed={false} showToggle={false} onNavigate={() => setOpen(false)} />
+        </div>
       </aside>
     </>
   );
+});
+
+/**
+ * Backwards-compatible export for any direct consumers of MobileSidebar
+ */
+export function MobileSidebar(_props: { open?: boolean; onOpenChange?: (open: boolean) => void }) {
+  return null;
 }

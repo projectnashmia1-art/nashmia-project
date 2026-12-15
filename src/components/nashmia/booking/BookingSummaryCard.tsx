@@ -5,13 +5,11 @@ import {
   Check,
   Container,
   Copy,
-  Hash,
   HelpCircle,
   Lock,
   Receipt,
   Route,
   Ship,
-  Sparkles,
   User,
   Warehouse,
 } from "lucide-react";
@@ -114,35 +112,38 @@ export function BookingSummaryCard({
   })();
 
   return (
-    <aside className="sticky top-6 rounded-[24px] border border-white/90 bg-gradient-to-b from-white/95 via-white/85 to-[#E8F1F3]/40 p-6 shadow-[0_20px_50px_rgba(15,23,42,0.06),inset_0_1px_2px_rgba(255,255,255,1)] backdrop-blur-2xl transition-all duration-300">
+    <aside className="sticky top-6 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-6 shadow-2xs transition-all duration-200">
       {/* Header */}
-      <div className="border-b border-slate-100 pb-4">
+      <div className="border-b border-slate-100 dark:border-white/[0.06] pb-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold tracking-tight text-black">Booking Summary</h3>
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#6A80A9]/30 bg-[#6A80A9]/10 px-2.5 py-0.5 text-[10px] font-semibold text-[#6A80A9]">
-            <Sparkles className="size-2.5" />
+          <h3 className="text-base font-bold tracking-tight text-slate-950 dark:text-zinc-100">
+            Booking Summary
+          </h3>
+          <span className="inline-flex items-center rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-700 dark:text-zinc-300">
             Live Preview
           </span>
         </div>
-        <p className="mt-0.5 text-xs text-slate-500">Review before creating the movement.</p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+          Review before creating the movement.
+        </p>
       </div>
 
       {/* GENERATED MOVEMENT REFERENCE */}
-      <div className="mt-4 rounded-[18px] border border-slate-200/70 bg-white/80 p-3.5 shadow-sm backdrop-blur-sm">
+      <div className="mt-4 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-3.5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            <Lock className="size-3 text-slate-400" />
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+            <Lock className="size-3 text-slate-400 dark:text-zinc-500" />
             <span>Movement Reference</span>
           </div>
           <button
             type="button"
             onClick={handleCopyRef}
-            className="flex items-center gap-1 text-[10px] font-medium text-[#6A80A9] hover:underline"
+            className="flex items-center gap-1 text-[10.5px] font-semibold text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white cursor-pointer transition-colors"
           >
             {copied ? (
               <>
-                <Check className="size-3 text-emerald-600" />
-                <span className="text-emerald-600">Copied</span>
+                <Check className="size-3 text-slate-950 dark:text-emerald-400" />
+                <span className="text-slate-950 dark:text-emerald-400">Copied</span>
               </>
             ) : (
               <>
@@ -152,76 +153,84 @@ export function BookingSummaryCard({
             )}
           </button>
         </div>
-        <div className="mt-1 flex items-baseline justify-between">
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
           <span
             suppressHydrationWarning
-            className="text-xl font-black tracking-tight text-black sm:text-2xl font-mono"
+            className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-950 dark:text-zinc-100 font-mono tabular-nums"
           >
             {reference}
           </span>
-          <span className="text-[10px] font-medium text-slate-400">Automatically generated</span>
+          <span className="text-[10px] font-medium text-slate-400 dark:text-zinc-500 shrink-0">
+            Auto-generated
+          </span>
         </div>
       </div>
 
       {/* SUMMARY ATTRIBUTES LIST */}
-      <div className="mt-5 space-y-3 text-xs">
+      <div className="mt-5 space-y-2.5 text-xs">
         {/* Buyer */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <User className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <User className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Buyer
           </span>
-          <span className="font-semibold text-black">{buyer ? buyer.name : "—"}</span>
+          <span className="font-semibold text-slate-950 dark:text-zinc-100">
+            {buyer ? buyer.name : "—"}
+          </span>
         </div>
 
         {/* Supplier */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Warehouse className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Warehouse className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Supplier
           </span>
-          <span className="font-semibold text-black">{supplier ? supplier.name : "—"}</span>
+          <span className="font-semibold text-slate-950 dark:text-zinc-100">
+            {supplier ? supplier.name : "—"}
+          </span>
         </div>
 
         {/* Load Point */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Container className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Container className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Load Point
           </span>
-          <span className="font-semibold text-black text-right truncate max-w-[150px]">
+          <span className="font-semibold text-slate-950 dark:text-zinc-100 text-right truncate max-w-[160px]">
             {supplier ? supplier.loadPoint : "—"}
           </span>
         </div>
 
         {/* Route */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Route className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Route className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Route
           </span>
-          <span className="font-semibold text-black">
+          <span className="font-semibold text-slate-950 dark:text-zinc-100">
             {pol && pod ? `${pol.name} → ${pod.name}` : pol ? `${pol.code} → —` : "—"}
           </span>
         </div>
 
         {/* Shipping Line */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Ship className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Ship className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Shipping Line
           </span>
-          <span className="font-semibold text-black">{shippingLine ? shippingLine.name : "—"}</span>
+          <span className="font-semibold text-slate-950 dark:text-zinc-100">
+            {shippingLine ? shippingLine.name : "—"}
+          </span>
         </div>
 
         {/* Forwarder */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Receipt className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Receipt className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Forwarder{selectedBookingAgents && selectedBookingAgents.length > 1 ? "s" : ""}
           </span>
           <span
-            className="font-semibold text-black text-right max-w-[180px] truncate"
+            className="font-semibold text-slate-950 dark:text-zinc-100 text-right max-w-[180px] truncate"
             title={
               selectedBookingAgents && selectedBookingAgents.length > 1
                 ? selectedBookingAgents.map((a) => a.name).join(", ")
@@ -237,41 +246,43 @@ export function BookingSummaryCard({
         </div>
 
         {/* Container */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Container className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Container className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Equipment
           </span>
-          <span className="font-semibold text-black">
+          <span className="font-semibold text-slate-950 dark:text-zinc-100 tabular-nums">
             {containerSize} × {quantity}
           </span>
         </div>
 
         {/* Loading Date */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
-            <Calendar className="size-3.5 text-slate-400" />
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <Calendar className="size-3.5 text-slate-400 dark:text-zinc-500" />
             Loading Date
           </span>
-          <span className="font-semibold text-black">{formattedDate}</span>
+          <span className="font-semibold text-slate-950 dark:text-zinc-100 tabular-nums">
+            {formattedDate}
+          </span>
         </div>
 
         {/* Rate Mode Indicator */}
-        <div className="flex items-center justify-between py-1 border-b border-slate-100/80">
-          <span className="flex items-center gap-1.5 text-slate-500">
+        <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-white/[0.06]">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
             {rateMode === "ASKING_RATE" ? (
-              <HelpCircle className="size-3.5 text-[#6A80A9]" />
+              <HelpCircle className="size-3.5 text-slate-600 dark:text-zinc-400" />
             ) : (
-              <Receipt className="size-3.5 text-[#2D3C26]" />
+              <Receipt className="size-3.5 text-slate-950 dark:text-zinc-200" />
             )}
             Freight Mode
           </span>
           <span
             className={cn(
-              "font-semibold rounded-md px-2 py-0.5 text-[11px]",
+              "font-semibold rounded-md border px-2 py-0.5 text-[11px]",
               rateMode === "ASKING_RATE"
-                ? "bg-[#6A80A9]/10 text-[#374b6e]"
-                : "bg-[#C7D5BF]/30 text-[#2D3C26]",
+                ? "border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-slate-700 dark:text-zinc-300"
+                : "border-slate-950 dark:border-white bg-slate-950 dark:bg-white text-white dark:text-slate-950",
             )}
           >
             {rateMode === "ASKING_RATE" ? "Asking Rate" : "Agreed Rate"}
@@ -281,43 +292,43 @@ export function BookingSummaryCard({
 
       {/* RATE SUMMARY SECTION */}
       {rateMode === "ASKING_RATE" ? (
-        <div className="mt-5 rounded-[18px] border border-[#6A80A9]/30 bg-gradient-to-br from-[#6A80A9]/10 via-white/90 to-[#E8F1F3]/40 p-4 shadow-sm">
+        <div className="mt-5 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-4">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#374b6e]">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
               Rate Inquiry Status
             </span>
-            <span className="rounded-full bg-[#6A80A9]/15 px-2 py-0.5 text-[9px] font-bold text-[#374b6e]">
+            <span className="rounded-md border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-zinc-300">
               Asking Rate
             </span>
           </div>
 
           <div className="mt-2">
-            <span className="text-xl font-black tracking-tight text-black sm:text-2xl">
+            <span className="text-xl font-extrabold tracking-tight text-slate-950 dark:text-zinc-100 sm:text-2xl">
               Quotation Requested
             </span>
-            <p className="mt-1 text-[11px] text-slate-600 leading-tight">
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
               The freight forwarder will be asked to provide the freight rate.
             </p>
           </div>
         </div>
       ) : (
-        <div className="mt-5 rounded-[18px] border border-[#C7D5BF]/90 bg-gradient-to-br from-[#C7D5BF]/20 via-white/90 to-[#E8F1F3]/30 p-4 shadow-sm">
+        <div className="mt-5 rounded-xl border border-slate-950 dark:border-white/15 bg-[#0B0D11] dark:bg-[#181C26] p-4 text-white">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#2D3C26]">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-300 dark:text-zinc-400">
               Agreed Total Freight
             </span>
-            <span className="rounded-full bg-[#2D3C26]/10 px-2 py-0.5 text-[9px] font-bold text-[#2D3C26]">
+            <span className="rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white">
               {customRate ? "Custom agreed rate" : "Monthly rate card"}
             </span>
           </div>
 
           <div className="mt-2 flex items-baseline justify-between">
             <div>
-              <span className="text-2xl font-black tracking-tight text-black sm:text-3xl">
+              <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums sm:text-3xl">
                 {totalFreight !== null ? `$${totalFreight.toLocaleString()}` : "Rate Pending"}
               </span>
               {effectiveRate !== null && (
-                <p className="text-[11px] text-slate-600">
+                <p className="mt-0.5 text-[11px] text-slate-300 dark:text-zinc-400 tabular-nums">
                   ${effectiveRate.toLocaleString()} {currency} × {quantity} container
                   {quantity > 1 ? "s" : ""}
                 </p>
@@ -334,7 +345,7 @@ export function BookingSummaryCard({
           type="button"
           onClick={onSubmit}
           disabled={isSubmitting}
-          className="group relative flex h-[54px] w-full items-center justify-center gap-2 rounded-[14px] bg-black font-semibold text-white shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl active:translate-y-0 disabled:opacity-50"
+          className="group relative flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 dark:bg-white font-semibold text-sm text-white dark:text-slate-950 shadow-[0_2px_10px_rgba(15,23,42,0.18)] transition-all duration-200 hover:bg-slate-800 dark:hover:bg-zinc-200 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
         >
           <span>Create Booking</span>
           <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
@@ -345,15 +356,15 @@ export function BookingSummaryCard({
           type="button"
           onClick={onSaveDraft}
           disabled={isSubmitting}
-          className="flex h-[46px] w-full items-center justify-center gap-1.5 rounded-[14px] border border-slate-200/90 bg-white/80 text-xs font-semibold text-slate-800 shadow-sm transition-all hover:bg-white hover:border-slate-300"
+          className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] text-xs font-semibold text-slate-700 dark:text-zinc-300 transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white cursor-pointer"
         >
-          <Bookmark className="size-3.5 text-slate-500" />
+          <Bookmark className="size-3.5 text-slate-500 dark:text-zinc-400" />
           <span>Save as Draft</span>
         </button>
       </div>
 
       {/* Security note */}
-      <p className="mt-3 text-center text-[10px] text-slate-400">
+      <p className="mt-3 text-center text-[10.5px] text-slate-400 dark:text-zinc-500">
         Creates a formal electronic booking request in the Nashmia Movement Registry.
       </p>
     </aside>

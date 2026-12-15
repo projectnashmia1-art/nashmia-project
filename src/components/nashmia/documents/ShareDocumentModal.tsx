@@ -56,12 +56,15 @@ export function ShareDocumentModal({ item, open, onOpenChange }: ShareDocumentMo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-full sm:max-w-md sm:rounded-2xl">
+      <DialogContent className="w-full sm:max-w-md sm:rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
         <DialogHeader>
-          <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
-            <Users className="size-4 text-[#1D63ED]" /> Share &ldquo;{item.name}&rdquo;
+          <DialogTitle className="text-base font-bold tracking-tight text-slate-950 dark:text-zinc-100 flex items-center gap-2.5">
+            <div className="size-8 rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100 grid place-items-center shrink-0">
+              <Users className="size-4" />
+            </div>
+            <span className="truncate">Share &ldquo;{item.name}&rdquo;</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
+          <DialogDescription className="text-xs text-slate-500 dark:text-zinc-400">
             Manage sharing links and invite teammates to collaborate.
           </DialogDescription>
         </DialogHeader>
@@ -74,7 +77,7 @@ export function ShareDocumentModal({ item, open, onOpenChange }: ShareDocumentMo
               placeholder="Add people, emails, or groups..."
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
-              className="text-xs h-9 flex-1"
+              className="text-xs h-9 flex-1 bg-white dark:bg-[#161922] border-slate-200 dark:border-white/10 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 rounded-lg focus-visible:border-slate-950 dark:focus-visible:border-white/30"
             />
             <LifecycleDropdownSelect
               value={role}
@@ -85,13 +88,13 @@ export function ShareDocumentModal({ item, open, onOpenChange }: ShareDocumentMo
               ]}
               placeholder="Role"
               size="sm"
-              activeColor="blue"
+              activeColor="slate"
               triggerClassName="h-9 w-28"
             />
             <Button
               type="submit"
               size="sm"
-              className="bg-[#1D63ED] hover:bg-blue-700 text-white h-9 px-3 shrink-0"
+              className="bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 text-white dark:text-slate-950 h-9 px-3 rounded-lg shrink-0"
             >
               <Send className="size-3.5" />
             </Button>
@@ -99,14 +102,18 @@ export function ShareDocumentModal({ item, open, onOpenChange }: ShareDocumentMo
         </form>
 
         {/* General Access */}
-        <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+        <div className="mt-4 p-3.5 rounded-xl bg-white dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-blue-100/60 text-[#1D63ED]">
+            <div className="p-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-900 dark:text-zinc-100">
               <Globe className="size-4" />
             </div>
             <div>
-              <div className="text-xs font-semibold text-slate-800">General Access</div>
-              <div className="text-[11px] text-slate-500">Anyone with the link can view</div>
+              <div className="text-xs font-semibold text-slate-950 dark:text-zinc-100">
+                General Access
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Anyone with the link can view
+              </div>
             </div>
           </div>
           <Button
@@ -114,11 +121,11 @@ export function ShareDocumentModal({ item, open, onOpenChange }: ShareDocumentMo
             variant="outline"
             size="sm"
             onClick={handleCopyLink}
-            className="h-8 text-xs font-semibold text-[#1D63ED] border-blue-200 hover:bg-blue-50 gap-1.5"
+            className="h-8 text-xs font-medium text-slate-900 dark:text-zinc-100 border-slate-200 dark:border-white/10 bg-white dark:bg-[#111318] hover:bg-slate-50 dark:hover:bg-white/[0.06] rounded-lg gap-1.5"
           >
             {copied ? (
               <>
-                <Check className="size-3.5 text-emerald-600" /> Copied
+                <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" /> Copied
               </>
             ) : (
               <>
@@ -129,7 +136,7 @@ export function ShareDocumentModal({ item, open, onOpenChange }: ShareDocumentMo
         </div>
 
         {/* Link preview */}
-        <div className="text-[11px] text-slate-400 truncate bg-slate-100/70 p-2 rounded-lg font-mono">
+        <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate bg-white dark:bg-[#161922] border border-slate-200/80 dark:border-white/10 p-2.5 rounded-lg font-mono">
           {shareUrl}
         </div>
       </DialogContent>

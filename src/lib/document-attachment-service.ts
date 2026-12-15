@@ -18,6 +18,7 @@ import { getLocalForwarderRequests } from "./multi-forwarder-service";
 import { normalizeBookingNumber } from "./forwarder-quotation-processor";
 import {
   saveCutOffsForMovement,
+  normalizeCutoffType,
   type MovementCutOffDates,
   type MovementCutOffDeadline,
 } from "./movement-cutoff-service";
@@ -496,6 +497,48 @@ export function saveDocumentBuffer(
   if (baseName && baseName !== clean) {
     serverDocumentBuffers.set(baseName, { buffer, mimeType, filename });
   }
+
+  // Persist raw binary to local server disk storage
+  if (typeof process !== "undefined" && typeof window === "undefined") {
+    try {
+      // Dynamic import to avoid client-side bundling errors
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fs = require("fs");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const path = require("path");
+      const storageDir = path.resolve(process.cwd(), "storage", "documents");
+      if (!fs.existsSync(storageDir)) {
+        fs.mkdirSync(storageDir, { recursive: true });
+      }
+
+      const safeDiskKey = clean.replace(/[/\\?%*:|"<>]/g, "_");
+      const filePath = path.join(storageDir, safeDiskKey);
+      fs.writeFileSync(filePath, buffer);
+
+      // Save metadata alongside the binary
+      const metaPath = path.join(storageDir, `${safeDiskKey}.meta.json`);
+      fs.writeFileSync(
+        metaPath,
+        JSON.stringify({
+          mimeType,
+          filename,
+          size: buffer.length,
+          savedAt: new Date().toISOString(),
+        }),
+      );
+
+      if (baseName && baseName !== safeDiskKey) {
+        const safeBaseKey = baseName.replace(/[/\\?%*:|"<>]/g, "_");
+        fs.writeFileSync(path.join(storageDir, safeBaseKey), buffer);
+        fs.writeFileSync(
+          path.join(storageDir, `${safeBaseKey}.meta.json`),
+          JSON.stringify({ mimeType, filename, size: buffer.length }),
+        );
+      }
+    } catch (fsErr) {
+      console.warn("[saveDocumentBuffer] Notice saving buffer to disk:", fsErr);
+    }
+  }
 }
 
 export function getDocumentBuffer(pathOrId: string): StoredBufferRecord | null {
@@ -508,6 +551,68 @@ export function getDocumentBuffer(pathOrId: string): StoredBufferRecord | null {
   if (baseName && serverDocumentBuffers.has(baseName)) {
     return serverDocumentBuffers.get(baseName)!;
   }
+
+  // Check persistent disk storage
+  if (typeof process !== "undefined" && typeof window === "undefined") {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fs = require("fs");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const path = require("path");
+      const storageDir = path.resolve(process.cwd(), "storage", "documents");
+      const safeDiskKey = clean.replace(/[/\\?%*:|"<>]/g, "_");
+      const filePath = path.join(storageDir, safeDiskKey);
+
+      if (fs.existsSync(filePath)) {
+        const buffer = fs.readFileSync(filePath);
+        let mimeType = "application/pdf";
+        let filename = baseName || "document.pdf";
+
+        const metaPath = path.join(storageDir, `${safeDiskKey}.meta.json`);
+        if (fs.existsSync(metaPath)) {
+          try {
+            const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+            if (meta.mimeType) mimeType = meta.mimeType;
+            if (meta.filename) filename = meta.filename;
+          } catch {
+            // ignore
+          }
+        }
+
+        const record = { buffer, mimeType, filename };
+        serverDocumentBuffers.set(clean, record);
+        return record;
+      }
+
+      if (baseName) {
+        const safeBaseKey = baseName.replace(/[/\\?%*:|"<>]/g, "_");
+        const baseFilePath = path.join(storageDir, safeBaseKey);
+        if (fs.existsSync(baseFilePath)) {
+          const buffer = fs.readFileSync(baseFilePath);
+          let mimeType = "application/pdf";
+          let filename = baseName;
+
+          const metaPath = path.join(storageDir, `${safeBaseKey}.meta.json`);
+          if (fs.existsSync(metaPath)) {
+            try {
+              const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+              if (meta.mimeType) mimeType = meta.mimeType;
+              if (meta.filename) filename = meta.filename;
+            } catch {
+              // ignore
+            }
+          }
+
+          const record = { buffer, mimeType, filename };
+          serverDocumentBuffers.set(clean, record);
+          return record;
+        }
+      }
+    } catch (fsErr) {
+      console.warn("[getDocumentBuffer] Notice reading buffer from disk:", fsErr);
+    }
+  }
+
   return null;
 }
 
@@ -1085,8 +1190,13 @@ export function extractTextFromAttachment(attachment: IncomingAttachmentInput): 
     }
 
     // 2. If PDF or binary document: scan printable ASCII/UTF-8 strings and PDF stream tokens
+    // Protect UI responsiveness: cap inspection slice to 512 KB to avoid main-thread regex freezes on huge binaries
+    const maxScanBytes = 512 * 1024;
+    const scanBuffer =
+      decodedBuffer.length > maxScanBytes ? decodedBuffer.subarray(0, maxScanBytes) : decodedBuffer;
+
     const textDecoder = new TextDecoder("latin1");
-    const rawString = textDecoder.decode(decodedBuffer);
+    const rawString = textDecoder.decode(scanBuffer);
 
     // Extract text blocks inside PDF text stream operators (BT ... ET, Tj, TJ, and uncompressed text)
     const textChunks: string[] = [];
@@ -1169,12 +1279,18 @@ export function extractTextFromAttachment(attachment: IncomingAttachmentInput): 
 
 /**
  * Asynchronously extracts text from attachment with deterministic PDF parser and scanned detection.
+ * Yields to main thread so large background extractions never cause UI freezing.
  * Uses pdf-parse and uncompressed stream scanning. Strictly avoids external AI/OCR APIs.
  */
 export async function extractTextFromAttachmentAsync(
   attachment: IncomingAttachmentInput,
 ): Promise<{ text: string; isScanned: boolean }> {
   try {
+    // Yield to the browser event loop to prevent UI hitching
+    if (typeof window !== "undefined") {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
     if (attachment.extractedText && attachment.extractedText.trim().length > 0) {
       return { text: attachment.extractedText, isScanned: false };
     }
@@ -1184,9 +1300,13 @@ export async function extractTextFromAttachmentAsync(
 
     let decodedBuffer: Buffer | null = null;
     if (attachment.data) {
-      const cleanData = attachment.data.replace(/^data:[^;]+;base64,/, "");
+      const normalizedB64 = attachment.data
+        .replace(/^data:[^;]+;base64,/, "")
+        .replace(/-/g, "+")
+        .replace(/_/g, "/")
+        .replace(/\s+/g, "");
       try {
-        decodedBuffer = Buffer.from(cleanData, "base64");
+        decodedBuffer = Buffer.from(normalizedB64, "base64");
       } catch {
         // ignore
       }
@@ -1594,6 +1714,7 @@ export function extractCutOffDeadlinesOnly(
   ];
 
   const seenLabels = new Set<string>();
+  const seenCanonicalTypes = new Set<string>();
 
   for (const def of deadlineDefinitions) {
     let matchedDate: string | null = null;
@@ -1636,6 +1757,7 @@ export function extractCutOffDeadlinesOnly(
         time: norm.time,
       });
       seenLabels.add(def.label.toLowerCase());
+      seenCanonicalTypes.add(normalizeCutoffType(def.label));
 
       if (def.key && def.key !== "deadlines") {
         (dates as Record<string, unknown>)[def.key] = norm.normalizedDate || matchedDate || null;
@@ -1651,7 +1773,13 @@ export function extractCutOffDeadlinesOnly(
   for (const gm of genericMatches) {
     const rawLabel = `${gm[1].trim()} Cut-Off`;
     const labelKey = rawLabel.toLowerCase();
-    if (!seenLabels.has(labelKey) && rawLabel.length <= 35 && !rawLabel.includes("http")) {
+    const canonicalType = normalizeCutoffType(rawLabel);
+    if (
+      !seenLabels.has(labelKey) &&
+      !seenCanonicalTypes.has(canonicalType) &&
+      rawLabel.length <= 35 &&
+      !rawLabel.includes("http")
+    ) {
       const rawText = gm[2]
         .trim()
         .replace(/^[-:;,.\s|~]+/, "")
@@ -1670,6 +1798,7 @@ export function extractCutOffDeadlinesOnly(
         time: norm.time,
       });
       seenLabels.add(labelKey);
+      seenCanonicalTypes.add(canonicalType);
     }
   }
 
@@ -1701,21 +1830,9 @@ export function extractCutOffDeadlinesOnly(
   }
   const hasConflictingTypeDates = Array.from(typeDateCounts.values()).some((s) => s.size > 1);
 
-  // If multiple cut-off types with distinct dates are present without an explicit single primary cut-off
-  const distinctExtractedDates = new Set(
-    deadlines.map((d) => d.normalizedDate || d.dateTime).filter(Boolean),
-  );
-  const hasMultipleDifferingDatesWithoutPrimary =
-    deadlines.length > 1 &&
-    distinctExtractedDates.size > 1 &&
-    !seenLabels.has("cut-off date") &&
-    !seenLabels.has("closing date");
-
-  const cannotDetermineReliably = Boolean(
-    hasConflictingGenericDates ||
-    hasConflictingTypeDates ||
-    hasMultipleDifferingDatesWithoutPrimary,
-  );
+  // Having distinct cut-off types (e.g., SI Cut-off: 18 Nov, VGM Cut-off: 19 Nov, Cargo Cut-off: 20 Nov)
+  // with different dates is completely standard in ocean freight notices and MUST NOT trigger manual review.
+  const cannotDetermineReliably = Boolean(hasConflictingGenericDates || hasConflictingTypeDates);
 
   const hasAmbiguousDates = deadlines.some((d) => d.isAmbiguous) || cannotDetermineReliably;
   const isScannedOrUnreadable = Boolean(options?.isScanned);
@@ -1736,23 +1853,20 @@ export function extractCutOffDeadlinesOnly(
   } else if (hasConflictingTypeDates) {
     reviewReason =
       "Conflicting deadlines detected for the same cut-off type. Flagged for manual review.";
-  } else if (hasMultipleDifferingDatesWithoutPrimary) {
-    reviewReason = `Multiple cut-off types present (${deadlines.map((d) => d.type).join(", ")}) with different dates. Individual dates saved separately; flagged for manual review to verify intended operative cut-off.`;
   } else if (hasAmbiguousDates) {
     reviewReason =
       deadlines.find((d) => d.isAmbiguous)?.reviewReason ||
       "Ambiguous cut-off date format detected: Day and month cannot be determined without guessing. Flagged for manual review.";
   }
 
-  // If the intended date cannot be determined reliably, do not pick arbitrarily!
+  // Pick the primary reliable cut-off date: prefer earliest unambiguous deadline or generic Cut-off Date
   const unambiguousWithDate = cannotDetermineReliably
     ? null
-    : deadlines.find((d) => Boolean(d.normalizedDate));
-  const detectedCutOffDate = requiresManualReview
+    : deadlines.find((d) => Boolean(d.normalizedDate) && !d.isAmbiguous) ||
+      deadlines.find((d) => Boolean(d.dateTime) && !d.isAmbiguous);
+  const detectedCutOffDate = cannotDetermineReliably
     ? null
-    : unambiguousWithDate?.normalizedDate ||
-      (!cannotDetermineReliably && deadlines.find((d) => Boolean(d.dateTime))?.dateTime) ||
-      null;
+    : unambiguousWithDate?.normalizedDate || unambiguousWithDate?.dateTime || null;
 
   const hasCutOffDate = Boolean(deadlines.some((d) => Boolean(d.normalizedDate || d.dateTime)));
 
@@ -4359,24 +4473,32 @@ export async function processIncomingEmailAttachments(
     results.push(res);
   }
 
-  // 2. Only if NO explicit attachments were provided, inspect email body & subject for inline notices
-  // (Prevents creating simulated documents when the forwarder attached real files)
-  if (attachments.length === 0) {
-    const hasSavedCutOff = results.some((r) => r.saved && r.category === "Cut-Off Notice");
-    const hasSavedBL = results.some((r) => r.saved && r.category === "Bill of Lading");
-    const fullEmailContent = `${subject} ${body}`;
+  // 2. Inspect email body & subject for inline cut-off notices even when attachments exist
+  // (e.g., emails with logo/signature images or Booking Confirmation PDFs where cut-off dates appear in the email text),
+  // and create simulated inline documents only when NO explicit attachments were provided.
+  const hasSavedCutOff = results.some(
+    (r) => r.saved && (r.category === "Cut-Off Notice" || Boolean(r.classification?.hasCutOffDate)),
+  );
+  const hasSavedBL = results.some((r) => r.saved && r.category === "Bill of Lading");
+  const fullEmailContent = `${subject} ${body}`;
 
-    // Inline notices should only be processed if exactly one movement was detected and verified
-    let inlineMovementNumber =
-      movementNumber || (allDetectedMovements.length === 1 ? allDetectedMovements[0] : null);
-    if (hasMultipleMovements) {
-      inlineMovementNumber = null; // Do not guess movement for inline notices in multi-movement emails
-    }
+  let inlineMovementNumber =
+    movementNumber || (allDetectedMovements.length === 1 ? allDetectedMovements[0] : null);
+  if (hasMultipleMovements) {
+    inlineMovementNumber = null; // Do not guess movement for inline notices in multi-movement emails
+  }
 
-    // Check for inline Cut-Off notice in forwarder email
-    if (!hasSavedCutOff && /(?:port|gate|vessel|si|vgm)\s*cut[-_ ]?off/i.test(fullEmailContent)) {
+  const hasCutOffKeywordsInBody =
+    /(?:port|gate|vessel|si|shipping\s*instructions?|vgm|cargo|cy|cfs|lcl|doc|document|documentation|customs)\s*(?:cut[-_ ]?off|closing|deadline)/i.test(
+      fullEmailContent,
+    ) ||
+    /\bcut[-_ ]?off\s*(?:date|time|deadline)?\b/i.test(fullEmailContent) ||
+    /\bclosing\s*(?:date|time)\b/i.test(fullEmailContent);
+
+  if (!hasSavedCutOff && hasCutOffKeywordsInBody) {
+    if (attachments.length === 0) {
       const simulatedCutOffAttachment: IncomingAttachmentInput = {
-        filename: `Gate_Cutoff_Notice_${inlineMovementNumber || "Forwarder"}.pdf`,
+        filename: `Cutoff_Notice_${inlineMovementNumber || "Forwarder"}.pdf`,
         size: 384000, // 384 KB
         mimeType: "application/pdf",
       };
@@ -4410,8 +4532,40 @@ export async function processIncomingEmailAttachments(
       if (cutOffRes.saved) {
         results.push(cutOffRes);
       }
+    } else if (inlineMovementNumber && !hasMultipleMovements) {
+      // Attachments exist (e.g. signature image or Booking Confirmation), but no attachment contained cut-offs:
+      // Extract cut-off deadlines directly from email body & persist to the matched Movement without creating fake files.
+      try {
+        const extractedInline = extractCutOffDeadlinesOnly(fullEmailContent);
+        if (extractedInline.hasCutOffDate && extractedInline.deadlines.length > 0) {
+          await saveCutOffsForMovement(
+            inlineMovementNumber,
+            {
+              ...extractedInline.dates,
+              deadlines: extractedInline.deadlines,
+              detectedCutOffDate: extractedInline.detectedCutOffDate,
+              hasCutOffDate: extractedInline.hasCutOffDate,
+              hasAmbiguousDates: extractedInline.hasAmbiguousDates,
+              requiresManualReview: extractedInline.requiresManualReview,
+              reviewReason: extractedInline.reviewReason,
+              sourceEmailId: gmailMessageId || emailMessageId || undefined,
+              extractionStatus: extractedInline.hasAmbiguousDates ? "AMBIGUOUS" : "COMPLETED",
+              reviewStatus: extractedInline.requiresManualReview ? "NEEDS_REVIEW" : "AUTO_VERIFIED",
+              receivedAt: receivedAt || new Date().toISOString(),
+            },
+            bookingId,
+          );
+        }
+      } catch (inlineCutOffErr) {
+        console.warn(
+          "[DocumentAttachmentService] Inline body cut-off extraction notice:",
+          inlineCutOffErr,
+        );
+      }
     }
+  }
 
+  if (attachments.length === 0) {
     // Check for inline Bill of Lading notice in forwarder email
     if (
       !hasSavedBL &&

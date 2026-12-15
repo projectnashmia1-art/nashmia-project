@@ -436,10 +436,10 @@ export const CountryFlagSvg = memo(function CountryFlagSvg({
       default:
         return (
           <svg viewBox="0 0 60 36" className="w-full h-full">
-            <rect width="60" height="36" fill="#0FA3B1" />
-            <circle cx="30" cy="18" r="10" fill="#E8F8F9" stroke="#FFFFFF" strokeWidth="1.5" />
-            <ellipse cx="30" cy="18" rx="5" ry="10" fill="none" stroke="#0FA3B1" strokeWidth="1" />
-            <line x1="20" y1="18" x2="40" y2="18" stroke="#0FA3B1" strokeWidth="1" />
+            <rect width="60" height="36" fill="#0F172A" />
+            <circle cx="30" cy="18" r="10" fill="#F1F5F9" stroke="#FFFFFF" strokeWidth="1.5" />
+            <ellipse cx="30" cy="18" rx="5" ry="10" fill="none" stroke="#0F172A" strokeWidth="1" />
+            <line x1="20" y1="18" x2="40" y2="18" stroke="#0F172A" strokeWidth="1" />
           </svg>
         );
     }

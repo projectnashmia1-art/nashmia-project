@@ -65,6 +65,7 @@ export function ExcelBookingUploadModal({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isReadingFile, setIsReadingFile] = useState(false);
+  const isProcessingRef = useRef(false);
 
   // Preview Data
   const [previewResult, setPreviewResult] = useState<ExcelUploadPreviewResult | null>(null);
@@ -84,19 +85,50 @@ export function ExcelBookingUploadModal({
   const [executionResult, setExecutionResult] = useState<ExcelUploadExecutionResult | null>(null);
   const [showErrorDetails, setShowErrorDetails] = useState(false);
 
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const handleDragProgress = useCallback((progress: number) => {
+    const el = backdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
   // Touch-based swipe-down gestures for mobile bottom sheet
-  const { elementRef: sheetElementRef, handleRef: sheetHandleRef } =
+  const { setElementRef: setSheetElementRef, setHandleRef: setSheetHandleRef } =
     useSwipeToDismiss<HTMLDivElement>({
       onDismiss: () => {
         if (step !== "processing") handleClose();
       },
       direction: "down",
       threshold: 65,
-      enabled: step !== "processing",
+      enabled: isMobileViewport && isOpen && step !== "processing",
+      onDragProgress: handleDragProgress,
     });
 
   // Reset modal state
   const handleReset = useCallback(() => {
+    isProcessingRef.current = false;
     setSelectedFile(null);
     setPreviewResult(null);
     setStep("upload");
@@ -238,7 +270,7 @@ export function ExcelBookingUploadModal({
 
   // Execute Database Updates
   const handleConfirmAndApply = async () => {
-    if (!previewResult) return;
+    if (!previewResult || isProcessingRef.current) return;
 
     const willUpdateItems = previewResult.changes.filter((c) => c.status === "Will Update");
     if (willUpdateItems.length === 0) {
@@ -246,6 +278,7 @@ export function ExcelBookingUploadModal({
       return;
     }
 
+    isProcessingRef.current = true;
     setStep("processing");
     setCurrentStepIndex(0);
     setProcessingProgress(5);
@@ -334,6 +367,8 @@ export function ExcelBookingUploadModal({
       toast.error(msg);
       console.error("[Excel Execute Error]", err);
       setStep("preview");
+    } finally {
+      isProcessingRef.current = false;
     }
   };
 
@@ -357,47 +392,51 @@ export function ExcelBookingUploadModal({
     >
       {/* Full-screen Dark Backdrop covering whole window, navbar, and sidebar */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200 ease-out"
+        ref={backdropRef}
+        className="fixed inset-0 bg-slate-900/55 dark:bg-black/75 animate-modal-backdrop"
         onClick={() => {
           if (step !== "processing") handleClose();
         }}
         aria-hidden="true"
       />
       <div
-        ref={sheetElementRef}
+        ref={setSheetElementRef}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "relative z-10 w-full max-w-full sm:max-w-2xl bg-white shadow-2xl transition-all duration-300 max-h-[92vh] flex flex-col outline-none",
+          "relative z-10 w-full max-w-full sm:max-w-2xl bg-white dark:bg-[#111318] shadow-2xl transition-shadow max-h-[92dvh] sm:max-h-[92vh] flex flex-col overflow-hidden overscroll-y-contain outline-none",
           // Mobile: smooth bottom sheet sliding from bottom
-          "rounded-t-[28px] sm:rounded-[26px] border-t sm:border border-slate-200/90",
+          "rounded-t-[28px] sm:rounded-[26px] border-t sm:border border-slate-200/90 dark:border-white/10 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-0 animate-sheet-mobile sm:animate-modal-card",
           step === "preview" && "sm:max-w-3xl lg:max-w-4xl",
         )}
       >
         {/* Mobile Swipe / Drag Handle Indicator */}
         <div
-          ref={sheetHandleRef}
+          ref={setSheetHandleRef}
           data-swipe-handle="true"
-          className="flex sm:hidden justify-center pt-2.5 pb-2 cursor-grab active:cursor-grabbing touch-none select-none"
+          className="group flex sm:hidden w-full justify-center items-center h-8 pt-1.5 pb-1 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
         >
-          <div className="w-12 h-1.5 rounded-full bg-slate-300/80 hover:bg-slate-400 transition-colors" />
+          <div className="w-11 h-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 group-hover:bg-slate-400 dark:group-hover:bg-zinc-500 transition-[width,background-color] duration-150 group-active:w-14" />
         </div>
 
         {/* ------------------------------------------------------------- */}
         {/* STEP 1: EXCEL UPLOAD POPUP (Inspired by Reference Image)      */}
         {/* ------------------------------------------------------------- */}
         {step === "upload" && (
-          <div className="flex flex-col h-full overflow-y-auto p-5 sm:p-7">
+          <div className="flex flex-col h-full overflow-y-auto overscroll-y-contain p-5 pt-2 sm:p-7">
             {/* Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div
+              data-sheet-header="true"
+              className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-white/10"
+            >
               <div className="flex items-center gap-2.5">
-                <div className="size-9 rounded-xl bg-[#E8F5F6] text-[#0FA3B1] flex items-center justify-center border border-[#0FA3B1]/20">
+                <div className="size-9 rounded-xl bg-slate-100 dark:bg-[#161922] text-slate-900 dark:text-zinc-100 flex items-center justify-center border border-slate-900/15 dark:border-white/10">
                   <Upload className="size-4.5" />
                 </div>
                 <div>
-                  <h3 className="text-[17px] sm:text-[18px] font-bold text-slate-900 tracking-tight">
+                  <h3 className="text-[17px] sm:text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
                     Upload Bookings
                   </h3>
-                  <p className="text-[12px] text-slate-500">
+                  <p className="text-[12px] text-slate-500 dark:text-zinc-400">
                     Bulk update Movement Lifecycle records via Excel spreadsheet.
                   </p>
                 </div>
@@ -406,7 +445,7 @@ export function ExcelBookingUploadModal({
                 type="button"
                 onClick={handleClose}
                 aria-label="Close"
-                className="size-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="size-8 rounded-full flex items-center justify-center text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 <X className="size-4" />
               </button>
@@ -425,9 +464,10 @@ export function ExcelBookingUploadModal({
                 className={cn(
                   "relative group flex flex-col items-center justify-center p-8 sm:p-10 rounded-[24px] border-2 border-dashed transition-all duration-200 cursor-pointer text-center",
                   isDragging
-                    ? "border-[#0FA3B1] bg-[#0FA3B1]/5 scale-[0.99]"
-                    : "border-slate-200/90 bg-slate-50/50 hover:border-[#0FA3B1]/50 hover:bg-slate-50/90",
-                  selectedFile && "border-emerald-300 bg-emerald-50/30",
+                    ? "border-slate-900 dark:border-white bg-slate-900/5 dark:bg-white/[0.06] scale-[0.99]"
+                    : "border-slate-200/90 dark:border-white/15 bg-slate-50/50 dark:bg-[#161922]/60 hover:border-slate-900/50 dark:hover:border-white/30 hover:bg-slate-50/90 dark:hover:bg-[#161922]",
+                  selectedFile &&
+                    "border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/30 dark:bg-emerald-500/10",
                 )}
               >
                 <input
@@ -444,29 +484,29 @@ export function ExcelBookingUploadModal({
                     <FolderOpen className="size-8 stroke-[1.8]" />
                   </div>
                   {selectedFile && (
-                    <div className="absolute -bottom-1 -right-1 size-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white">
+                    <div className="absolute -bottom-1 -right-1 size-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#111318]">
                       <Check className="size-3.5 stroke-[2.5]" />
                     </div>
                   )}
                 </div>
 
                 {/* Primary text */}
-                <h4 className="text-[15px] sm:text-[16px] font-semibold text-slate-800 tracking-tight">
+                <h4 className="text-[15px] sm:text-[16px] font-semibold text-slate-800 dark:text-zinc-100 tracking-tight">
                   Drag your Excel file here to start uploading.
                 </h4>
 
                 {/* Secondary text */}
-                <p className="mt-1 text-[12.5px] text-slate-400 font-medium">
+                <p className="mt-1 text-[12.5px] text-slate-400 dark:text-zinc-400 font-medium">
                   Supported formats: XLSX, XLS, CSV
                 </p>
 
                 {/* "— OR —" divider line */}
                 <div className="my-4 flex items-center justify-center w-48 max-w-full">
-                  <div className="h-[1px] flex-1 bg-slate-200" />
-                  <span className="px-3 text-[11px] font-bold text-slate-400 uppercase tracking-widest">
+                  <div className="h-[1px] flex-1 bg-slate-200 dark:bg-white/10" />
+                  <span className="px-3 text-[11px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
                     OR
                   </span>
-                  <div className="h-[1px] flex-1 bg-slate-200" />
+                  <div className="h-[1px] flex-1 bg-slate-200 dark:bg-white/10" />
                 </div>
 
                 {/* Primary Browse Files Button */}
@@ -484,17 +524,17 @@ export function ExcelBookingUploadModal({
 
               {/* Selected File Card View */}
               {selectedFile && (
-                <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-2xs">
+                <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#161922] p-3 sm:p-3.5 shadow-2xs">
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="size-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200/70 shrink-0">
+                    <div className="size-10 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/70 dark:border-emerald-500/30 shrink-0">
                       <FileSpreadsheet className="size-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-bold text-slate-900 truncate">
+                      <p className="text-[13px] font-bold text-slate-900 dark:text-zinc-100 truncate">
                         {selectedFile.name}
                       </p>
-                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500 font-medium">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.2 font-mono uppercase text-slate-700 font-bold">
+                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
+                        <span className="rounded bg-slate-100 dark:bg-white/[0.08] px-1.5 py-0.2 font-mono uppercase text-slate-700 dark:text-zinc-200 font-bold">
                           {getFileExtension(selectedFile.name)}
                         </span>
                         <span>•</span>
@@ -507,7 +547,7 @@ export function ExcelBookingUploadModal({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="text-[12px] font-semibold text-[#0FA3B1] hover:text-[#078A99] px-2.5 py-1 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100 hover:text-slate-950 dark:hover:text-white px-2.5 py-1 rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                     >
                       Replace
                     </button>
@@ -515,7 +555,7 @@ export function ExcelBookingUploadModal({
                       type="button"
                       onClick={() => setSelectedFile(null)}
                       title="Remove file"
-                      className="size-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                      className="size-7 rounded-lg text-slate-400 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 flex items-center justify-center transition-colors cursor-pointer"
                     >
                       <X className="size-4" />
                     </button>
@@ -524,23 +564,24 @@ export function ExcelBookingUploadModal({
               )}
 
               {/* Helpful Hint */}
-              <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200/60 p-3 text-[12px] text-slate-600 flex items-start gap-2.5">
-                <Info className="size-4 text-[#0FA3B1] shrink-0 mt-0.5" />
+              <div className="mt-4 rounded-xl bg-slate-50 dark:bg-[#161922] border border-slate-200/60 dark:border-white/10 p-3 text-[12px] text-slate-600 dark:text-zinc-300 flex items-start gap-2.5">
+                <Info className="size-4 text-slate-900 dark:text-zinc-200 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
                   Excel rows will be matched to existing bookings by{" "}
-                  <strong>Movement Number</strong>, <strong>Booking Reference</strong>, or{" "}
-                  <strong>Container Number</strong>. Empty cells will never overwrite existing
-                  database data.
+                  <strong className="dark:text-white">Movement Number</strong>,{" "}
+                  <strong className="dark:text-white">Booking Reference</strong>, or{" "}
+                  <strong className="dark:text-white">Container Number</strong>. Empty cells will
+                  never overwrite existing database data.
                 </p>
               </div>
             </div>
 
             {/* Footer Buttons */}
-            <div className="mt-auto pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <div className="mt-auto pt-4 border-t border-slate-100 dark:border-white/10 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-4 py-2.5 text-[13px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -548,7 +589,7 @@ export function ExcelBookingUploadModal({
                 type="button"
                 disabled={!selectedFile || isReadingFile}
                 onClick={handleContinueToPreview}
-                className="flex items-center gap-1.5 rounded-xl bg-[#0FA3B1] hover:bg-[#078A99] disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 text-[13px] font-bold text-white dark:text-slate-950 shadow-xs transition-all cursor-pointer"
               >
                 {isReadingFile ? (
                   <>
@@ -572,16 +613,16 @@ export function ExcelBookingUploadModal({
         {step === "preview" && previewResult && (
           <div className="flex flex-col h-full overflow-hidden p-5 sm:p-7">
             {/* Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-white/10">
               <div className="flex items-center gap-2.5">
-                <div className="size-9 rounded-xl bg-[#E8F5F6] text-[#0FA3B1] flex items-center justify-center border border-[#0FA3B1]/20">
+                <div className="size-9 rounded-xl bg-slate-100 dark:bg-[#161922] text-slate-900 dark:text-zinc-100 flex items-center justify-center border border-slate-900/15 dark:border-white/10">
                   <FileSpreadsheet className="size-4.5" />
                 </div>
                 <div>
-                  <h3 className="text-[17px] sm:text-[18px] font-bold text-slate-900 tracking-tight">
+                  <h3 className="text-[17px] sm:text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
                     Upload Preview
                   </h3>
-                  <p className="text-[12px] text-slate-500">
+                  <p className="text-[12px] text-slate-500 dark:text-zinc-400">
                     Verify matched bookings and field comparisons before applying changes.
                   </p>
                 </div>
@@ -590,7 +631,7 @@ export function ExcelBookingUploadModal({
                 type="button"
                 onClick={handleClose}
                 aria-label="Close"
-                className="size-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="size-8 rounded-full flex items-center justify-center text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 <X className="size-4" />
               </button>
@@ -598,51 +639,51 @@ export function ExcelBookingUploadModal({
 
             {/* Summary Statistics Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5 py-4">
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 text-center">
-                <span className="text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider block">
+              <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#161922] p-2.5 text-center">
+                <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 uppercase tracking-wider block">
                   Total Rows
                 </span>
-                <span className="text-[18px] font-bold text-slate-800">
+                <span className="text-[18px] font-bold text-slate-800 dark:text-white">
                   {previewResult.summary.totalRows}
                 </span>
               </div>
-              <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-2.5 text-center">
-                <span className="text-[10.5px] font-semibold text-blue-700 uppercase tracking-wider block">
+              <div className="rounded-xl border border-blue-200/80 dark:border-blue-500/30 bg-blue-50/50 dark:bg-blue-500/15 p-2.5 text-center">
+                <span className="text-[10.5px] font-semibold text-blue-700 dark:text-blue-300 uppercase tracking-wider block">
                   Matched
                 </span>
-                <span className="text-[18px] font-bold text-blue-800">
+                <span className="text-[18px] font-bold text-blue-800 dark:text-blue-200">
                   {previewResult.summary.matchedCount}
                 </span>
               </div>
-              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-2.5 text-center">
-                <span className="text-[10.5px] font-semibold text-emerald-700 uppercase tracking-wider block">
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-500/15 p-2.5 text-center">
+                <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider block">
                   With Changes
                 </span>
-                <span className="text-[18px] font-bold text-emerald-800">
+                <span className="text-[18px] font-bold text-emerald-800 dark:text-emerald-200">
                   {previewResult.summary.rowsWithChangesCount}
                 </span>
               </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-2.5 text-center">
-                <span className="text-[10.5px] font-semibold text-slate-600 uppercase tracking-wider block">
+              <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-[#161922] p-2.5 text-center">
+                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 uppercase tracking-wider block">
                   Unchanged
                 </span>
-                <span className="text-[18px] font-bold text-slate-700">
+                <span className="text-[18px] font-bold text-slate-700 dark:text-zinc-200">
                   {previewResult.summary.unchangedCount}
                 </span>
               </div>
-              <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-2.5 text-center">
-                <span className="text-[10.5px] font-semibold text-amber-700 uppercase tracking-wider block">
+              <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/15 p-2.5 text-center">
+                <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300 uppercase tracking-wider block">
                   Unmatched
                 </span>
-                <span className="text-[18px] font-bold text-amber-800">
+                <span className="text-[18px] font-bold text-amber-800 dark:text-amber-200">
                   {previewResult.summary.unmatchedCount}
                 </span>
               </div>
-              <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-2.5 text-center">
-                <span className="text-[10.5px] font-semibold text-rose-700 uppercase tracking-wider block">
+              <div className="rounded-xl border border-rose-200/80 dark:border-rose-500/30 bg-rose-50/50 dark:bg-rose-500/15 p-2.5 text-center">
+                <span className="text-[10.5px] font-semibold text-rose-700 dark:text-rose-300 uppercase tracking-wider block">
                   Invalid / Errors
                 </span>
-                <span className="text-[18px] font-bold text-rose-800">
+                <span className="text-[18px] font-bold text-rose-800 dark:text-rose-200">
                   {previewResult.summary.invalidCount}
                 </span>
               </div>
@@ -650,8 +691,8 @@ export function ExcelBookingUploadModal({
 
             {/* Unmatched Notice Banner */}
             {previewResult.summary.unmatchedCount > 0 && (
-              <div className="mb-3 rounded-xl bg-amber-50/90 border border-amber-200/80 p-3 text-[12px] text-amber-900 flex items-start gap-2.5">
-                <AlertTriangle className="size-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="mb-3 rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 p-3 text-[12px] text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <p>
                   <strong>{previewResult.summary.unmatchedCount} record(s)</strong> do not match any
                   existing movement or booking reference in the database. As per security rules,
@@ -669,8 +710,8 @@ export function ExcelBookingUploadModal({
                   className={cn(
                     "px-2.5 py-1 rounded-lg font-semibold transition-all shrink-0 cursor-pointer",
                     statusFilter === "all"
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+                      ? "bg-slate-900 dark:bg-white text-white dark:text-slate-950"
+                      : "bg-slate-100 dark:bg-[#161922] text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-white/[0.08]",
                   )}
                 >
                   All ({previewResult.changes.length})
@@ -682,7 +723,7 @@ export function ExcelBookingUploadModal({
                     "px-2.5 py-1 rounded-lg font-semibold transition-all shrink-0 cursor-pointer",
                     statusFilter === "Will Update"
                       ? "bg-emerald-600 text-white"
-                      : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+                      : "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25",
                   )}
                 >
                   Will Update ({previewResult.summary.rowsWithChangesCount})
@@ -693,8 +734,8 @@ export function ExcelBookingUploadModal({
                   className={cn(
                     "px-2.5 py-1 rounded-lg font-semibold transition-all shrink-0 cursor-pointer",
                     statusFilter === "Keep Existing"
-                      ? "bg-slate-700 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+                      ? "bg-slate-700 dark:bg-zinc-200 text-white dark:text-slate-950"
+                      : "bg-slate-100 dark:bg-[#161922] text-slate-600 dark:text-zinc-300 hover:bg-slate-200 dark:hover:bg-white/[0.08]",
                   )}
                 >
                   Keep Existing
@@ -706,7 +747,7 @@ export function ExcelBookingUploadModal({
                     "px-2.5 py-1 rounded-lg font-semibold transition-all shrink-0 cursor-pointer",
                     statusFilter === "Unchanged"
                       ? "bg-blue-600 text-white"
-                      : "bg-blue-50 text-blue-700 hover:bg-blue-100",
+                      : "bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/25",
                   )}
                 >
                   Unchanged ({previewResult.summary.unchangedCount})
@@ -719,7 +760,7 @@ export function ExcelBookingUploadModal({
                       "px-2.5 py-1 rounded-lg font-semibold transition-all shrink-0 cursor-pointer",
                       statusFilter === "Unmatched"
                         ? "bg-amber-600 text-white"
-                        : "bg-amber-50 text-amber-700 hover:bg-amber-100",
+                        : "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25",
                     )}
                   >
                     Unmatched ({previewResult.summary.unmatchedCount})
@@ -733,14 +774,14 @@ export function ExcelBookingUploadModal({
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder="Filter preview table..."
-                className="h-8 px-2.5 text-[12px] rounded-lg border border-slate-200 bg-slate-50 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0FA3B1]"
+                className="h-8 px-2.5 text-[12px] rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#161922] text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:bg-white dark:focus:bg-[#161922] focus:outline-none focus:ring-1 focus:ring-slate-900 dark:focus:ring-white/30"
               />
             </div>
 
             {/* Comparison Table (Exact columns requested by user) */}
-            <div className="flex-1 overflow-y-auto border border-slate-200/80 rounded-xl min-h-[220px] max-h-[360px] bg-white">
+            <div className="flex-1 overflow-y-auto border border-slate-200/80 dark:border-white/10 rounded-xl min-h-[220px] max-h-[360px] bg-white dark:bg-[#0D1017]">
               <table className="w-full text-left border-collapse text-[12.5px]">
-                <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold text-[11px] uppercase tracking-wider z-10">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-[#161922] border-b border-slate-200 dark:border-white/10 text-slate-500 dark:text-zinc-400 font-semibold text-[11px] uppercase tracking-wider z-10">
                   <tr>
                     <th className="px-3.5 py-2.5">Booking Reference / Movement</th>
                     <th className="px-3.5 py-2.5">Field</th>
@@ -749,10 +790,13 @@ export function ExcelBookingUploadModal({
                     <th className="px-3.5 py-2.5 text-right">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
+                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
                   {filteredChanges.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
+                      <td
+                        colSpan={5}
+                        className="py-8 text-center text-slate-400 dark:text-zinc-500 text-xs"
+                      >
                         No rows found matching current filter.
                       </td>
                     </tr>
@@ -763,19 +807,23 @@ export function ExcelBookingUploadModal({
                         className={cn(
                           "transition-colors",
                           item.status === "Will Update" &&
-                            "bg-emerald-50/20 hover:bg-emerald-50/40",
-                          item.status === "Unmatched" && "bg-amber-50/20 hover:bg-amber-50/40",
-                          item.status === "Invalid" && "bg-rose-50/20 hover:bg-rose-50/40",
-                          item.status === "Unchanged" && "hover:bg-slate-50/50",
+                            "bg-emerald-50/20 dark:bg-emerald-500/[0.06] hover:bg-emerald-50/40 dark:hover:bg-emerald-500/10",
+                          item.status === "Unmatched" &&
+                            "bg-amber-50/20 dark:bg-amber-500/[0.06] hover:bg-amber-50/40 dark:hover:bg-amber-500/10",
+                          item.status === "Invalid" &&
+                            "bg-rose-50/20 dark:bg-rose-500/[0.06] hover:bg-rose-50/40 dark:hover:bg-rose-500/10",
+                          item.status === "Unchanged" &&
+                            "hover:bg-slate-50/50 dark:hover:bg-white/[0.04]",
+                          item.status === "Keep Existing" && "dark:hover:bg-white/[0.04]",
                         )}
                       >
-                        <td className="px-3.5 py-2.5 font-bold text-slate-900 font-mono text-[12px]">
+                        <td className="px-3.5 py-2.5 font-bold text-slate-900 dark:text-zinc-100 font-mono text-[12px]">
                           {item.bookingReference || item.movementNumber || "—"}
                         </td>
-                        <td className="px-3.5 py-2.5 font-medium text-slate-700">
+                        <td className="px-3.5 py-2.5 font-medium text-slate-700 dark:text-zinc-300">
                           {item.fieldLabel}
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-500 font-mono text-[11.5px]">
+                        <td className="px-3.5 py-2.5 text-slate-500 dark:text-zinc-400 font-mono text-[11.5px]">
                           {item.previousValue}
                         </td>
                         <td className="px-3.5 py-2.5">
@@ -783,10 +831,10 @@ export function ExcelBookingUploadModal({
                             className={cn(
                               "font-mono text-[11.5px] font-semibold",
                               item.status === "Will Update"
-                                ? "text-emerald-700 font-bold"
+                                ? "text-emerald-700 dark:text-emerald-400 font-bold"
                                 : item.newValue === "Empty"
-                                  ? "text-slate-400 italic font-normal"
-                                  : "text-slate-800",
+                                  ? "text-slate-400 dark:text-zinc-500 italic font-normal"
+                                  : "text-slate-800 dark:text-zinc-200",
                             )}
                           >
                             {item.newValue}
@@ -797,28 +845,28 @@ export function ExcelBookingUploadModal({
                             className={cn(
                               "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-2xs",
                               item.status === "Will Update" &&
-                                "bg-emerald-50 text-emerald-700 border border-emerald-200/80",
+                                "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30",
                               item.status === "Keep Existing" &&
-                                "bg-slate-100 text-slate-600 border border-slate-200/80",
+                                "bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300 border border-slate-200/80 dark:border-white/10",
                               item.status === "Unchanged" &&
-                                "bg-blue-50 text-blue-700 border border-blue-200/60",
+                                "bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-500/30",
                               item.status === "Unmatched" &&
-                                "bg-amber-50 text-amber-800 border border-amber-200/80",
+                                "bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30",
                               item.status === "Invalid" &&
-                                "bg-rose-50 text-rose-700 border border-rose-200/80",
+                                "bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/30",
                             )}
                           >
                             {item.status === "Will Update" && (
-                              <CheckCircle2 className="size-3 text-emerald-600" />
+                              <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
                             )}
                             {item.status === "Keep Existing" && (
-                              <Info className="size-3 text-slate-500" />
+                              <Info className="size-3 text-slate-500 dark:text-zinc-400" />
                             )}
                             {item.status === "Unmatched" && (
-                              <Ban className="size-3 text-amber-600" />
+                              <Ban className="size-3 text-amber-600 dark:text-amber-400" />
                             )}
                             {item.status === "Invalid" && (
-                              <AlertTriangle className="size-3 text-rose-600" />
+                              <AlertTriangle className="size-3 text-rose-600 dark:text-rose-400" />
                             )}
                             {item.status}
                           </span>
@@ -831,11 +879,11 @@ export function ExcelBookingUploadModal({
             </div>
 
             {/* Footer Buttons */}
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => setStep("upload")}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2 text-[12.5px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 <ArrowLeft className="size-3.5" />
                 Back
@@ -845,7 +893,7 @@ export function ExcelBookingUploadModal({
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 py-2 text-[12.5px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -853,7 +901,7 @@ export function ExcelBookingUploadModal({
                   type="button"
                   disabled={previewResult.summary.rowsWithChangesCount === 0}
                   onClick={handleConfirmAndApply}
-                  className="flex items-center gap-1.5 rounded-xl bg-[#0FA3B1] hover:bg-[#078A99] disabled:opacity-50 disabled:cursor-not-allowed px-4.5 py-2 text-[12.5px] font-bold text-white shadow-xs transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-xl bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed px-4.5 py-2 text-[12.5px] font-bold text-white dark:text-slate-950 shadow-xs transition-all cursor-pointer"
                 >
                   <Check className="size-3.5 stroke-[2.5]" />
                   Confirm & Update ({previewResult.summary.rowsWithChangesCount})
@@ -870,35 +918,37 @@ export function ExcelBookingUploadModal({
           <div className="flex flex-col h-full p-6 sm:p-8 text-center items-center justify-center">
             {/* Pulsing Animated Loader Icon */}
             <div className="relative mb-5">
-              <div className="size-16 rounded-full bg-[#E8F5F6] flex items-center justify-center text-[#0FA3B1] animate-pulse">
+              <div className="size-16 rounded-full bg-slate-100 dark:bg-[#161922] flex items-center justify-center text-slate-900 dark:text-white animate-pulse">
                 <RefreshCw className="size-8 animate-spin" />
               </div>
-              <div className="absolute inset-0 rounded-full border-2 border-[#0FA3B1]/20 animate-ping opacity-40" />
+              <div className="absolute inset-0 rounded-full border-2 border-slate-900/15 dark:border-white/20 animate-ping opacity-40" />
             </div>
 
-            <h3 className="text-[19px] font-bold text-slate-900 tracking-tight">
+            <h3 className="text-[19px] font-bold text-slate-900 dark:text-white tracking-tight">
               Updating Movement Bookings
             </h3>
-            <p className="mt-1 text-[13px] text-slate-500 max-w-sm">
+            <p className="mt-1 text-[13px] text-slate-500 dark:text-zinc-400 max-w-sm">
               Please wait while the system validates, matches, and persists updates securely.
             </p>
 
             {/* Smooth Progress Bar */}
             <div className="mt-6 w-full max-w-md">
-              <div className="flex items-center justify-between text-[12px] font-semibold text-slate-600 mb-1.5">
+              <div className="flex items-center justify-between text-[12px] font-semibold text-slate-600 dark:text-zinc-300 mb-1.5">
                 <span>{processingStatusText || "Processing records..."}</span>
-                <span className="font-mono text-[#0FA3B1]">{processingProgress}%</span>
+                <span className="font-mono text-slate-900 dark:text-white">
+                  {processingProgress}%
+                </span>
               </div>
-              <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#0FA3B1] to-[#078A99] transition-all duration-300 ease-out"
+                  className="h-full rounded-full bg-gradient-to-r from-slate-900 to-slate-950 dark:from-zinc-200 dark:to-white transition-all duration-300 ease-out"
                   style={{ width: `${processingProgress}%` }}
                 />
               </div>
             </div>
 
             {/* 6 Real-Time Processing Steps */}
-            <div className="mt-6 w-full max-w-md rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 text-left divide-y divide-slate-100/80">
+            <div className="mt-6 w-full max-w-md rounded-xl border border-slate-100 dark:border-white/10 bg-slate-50/70 dark:bg-[#161922] p-3.5 text-left divide-y divide-slate-100/80 dark:divide-white/[0.06]">
               {PROCESSING_STEPS.map((stepLabel, idx) => {
                 const isComplete = idx < currentStepIndex;
                 const isCurrent = idx === currentStepIndex;
@@ -912,18 +962,22 @@ export function ExcelBookingUploadModal({
                     <span
                       className={cn(
                         "font-medium",
-                        isComplete && "text-slate-800 font-semibold",
-                        isCurrent && "text-[#0FA3B1] font-bold",
-                        isPending && "text-slate-400",
+                        isComplete && "text-slate-800 dark:text-zinc-200 font-semibold",
+                        isCurrent && "text-slate-900 dark:text-white font-bold",
+                        isPending && "text-slate-400 dark:text-zinc-500",
                       )}
                     >
                       {idx + 1}. {stepLabel}
                     </span>
                     <span className="shrink-0">
-                      {isComplete && <CheckCircle2 className="size-4 text-emerald-500" />}
-                      {isCurrent && <Loader2 className="size-4 text-[#0FA3B1] animate-spin" />}
+                      {isComplete && (
+                        <CheckCircle2 className="size-4 text-emerald-500 dark:text-emerald-400" />
+                      )}
+                      {isCurrent && (
+                        <Loader2 className="size-4 text-slate-900 dark:text-white animate-spin" />
+                      )}
                       {isPending && (
-                        <span className="size-2 rounded-full bg-slate-300 block mr-1" />
+                        <span className="size-2 rounded-full bg-slate-300 dark:bg-zinc-600 block mr-1" />
                       )}
                     </span>
                   </div>
@@ -940,14 +994,14 @@ export function ExcelBookingUploadModal({
           <div className="flex flex-col h-full overflow-y-auto p-6 sm:p-8">
             <div className="text-center flex flex-col items-center">
               {/* Success Badge */}
-              <div className="size-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center ring-8 ring-emerald-50/50 mb-3.5">
+              <div className="size-16 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center ring-8 ring-emerald-50/50 dark:ring-emerald-500/10 mb-3.5">
                 <FileCheck className="size-8 stroke-[2.2]" />
               </div>
 
-              <h3 className="text-[20px] font-bold text-slate-900 tracking-tight">
+              <h3 className="text-[20px] font-bold text-slate-900 dark:text-white tracking-tight">
                 Bookings Updated Successfully
               </h3>
-              <p className="mt-1 text-[13px] text-slate-500 max-w-md">
+              <p className="mt-1 text-[13px] text-slate-500 dark:text-zinc-400 max-w-md">
                 The Movement Lifecycle records have been updated in real-time. All audit logs and
                 timeline events have been recorded.
               </p>
@@ -955,35 +1009,35 @@ export function ExcelBookingUploadModal({
 
             {/* Summary Statistics Grid */}
             <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-center">
-                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+              <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#161922] p-3 text-center">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 uppercase tracking-wider block">
                   Total Processed
                 </span>
-                <span className="text-[20px] font-bold text-slate-800">
+                <span className="text-[20px] font-bold text-slate-800 dark:text-white">
                   {executionResult.totalProcessed}
                 </span>
               </div>
-              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 text-center">
-                <span className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider block">
+              <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/15 p-3 text-center">
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider block">
                   Bookings Updated
                 </span>
-                <span className="text-[20px] font-bold text-emerald-700">
+                <span className="text-[20px] font-bold text-emerald-700 dark:text-emerald-200">
                   {executionResult.totalUpdated}
                 </span>
               </div>
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 text-center">
-                <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider block">
+              <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#161922] p-3 text-center">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 uppercase tracking-wider block">
                   Unchanged Rows
                 </span>
-                <span className="text-[20px] font-bold text-slate-700">
+                <span className="text-[20px] font-bold text-slate-700 dark:text-zinc-200">
                   {executionResult.totalUnchanged}
                 </span>
               </div>
-              <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3 text-center">
-                <span className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider block">
+              <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-500/15 p-3 text-center">
+                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 uppercase tracking-wider block">
                   Skipped / Kept
                 </span>
-                <span className="text-[20px] font-bold text-amber-800">
+                <span className="text-[20px] font-bold text-amber-800 dark:text-amber-200">
                   {executionResult.totalSkippedOrInvalid}
                 </span>
               </div>
@@ -991,14 +1045,14 @@ export function ExcelBookingUploadModal({
 
             {/* Errors Section (Collapsible) */}
             {executionResult.errors.length > 0 && (
-              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 text-left">
+              <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/50 dark:bg-rose-500/10 p-3.5 text-left">
                 <button
                   type="button"
                   onClick={() => setShowErrorDetails((prev) => !prev)}
-                  className="flex items-center justify-between w-full text-[12.5px] font-semibold text-rose-800 cursor-pointer"
+                  className="flex items-center justify-between w-full text-[12.5px] font-semibold text-rose-800 dark:text-rose-300 cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5">
-                    <AlertTriangle className="size-4 text-rose-600" />
+                    <AlertTriangle className="size-4 text-rose-600 dark:text-rose-400" />
                     {executionResult.errors.length} Notice(s) or Warning(s)
                   </span>
                   {showErrorDetails ? (
@@ -1008,7 +1062,7 @@ export function ExcelBookingUploadModal({
                   )}
                 </button>
                 {showErrorDetails && (
-                  <ul className="mt-2.5 space-y-1 text-[11.5px] text-rose-700 list-disc list-inside">
+                  <ul className="mt-2.5 space-y-1 text-[11.5px] text-rose-700 dark:text-rose-200 list-disc list-inside">
                     {executionResult.errors.map((err, i) => (
                       <li key={i}>{err}</li>
                     ))}
@@ -1018,11 +1072,11 @@ export function ExcelBookingUploadModal({
             )}
 
             {/* Close / Action Buttons */}
-            <div className="mt-8 pt-4 border-t border-slate-100 flex items-center justify-center">
+            <div className="mt-8 pt-4 border-t border-slate-100 dark:border-white/10 flex items-center justify-center">
               <button
                 type="button"
                 onClick={handleClose}
-                className="w-full sm:w-auto min-w-[180px] rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-98 px-6 py-2.5 text-[13px] font-bold text-white shadow-xs transition-all cursor-pointer"
+                className="w-full sm:w-auto min-w-[180px] rounded-xl bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 active:scale-98 px-6 py-2.5 text-[13px] font-bold text-white dark:text-slate-950 shadow-xs transition-all cursor-pointer"
               >
                 Close & View Movements
               </button>

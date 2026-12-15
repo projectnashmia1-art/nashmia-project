@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import {
   BUYERS,
   SUPPLIERS,
@@ -23,8 +23,14 @@ import { ShippingSection } from "./ShippingSection";
 import { ContainerCargoSection } from "./ContainerCargoSection";
 import { SpecialInstructionsSection } from "./SpecialInstructionsSection";
 import { BookingSummaryCard } from "./BookingSummaryCard";
-import { BookingEmailPreviewModal } from "./BookingEmailPreviewModal";
 import { ArrowRight, BookmarkCheck, Check } from "lucide-react";
+
+import { scheduleIdlePreload } from "@/lib/preload-popups";
+
+const loadBookingEmailPreviewModal = () =>
+  import("./BookingEmailPreviewModal").then((m) => ({ default: m.BookingEmailPreviewModal }));
+
+const BookingEmailPreviewModal = lazy(loadBookingEmailPreviewModal);
 import { useAuth } from "@/lib/auth-context";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -507,9 +513,91 @@ export function NewBookingPage({
     return null;
   }, [realRateCards, selectedBookingAgents, bookingAgent, pol, pod, containerSize, supplier]);
 
+  const isProgrammaticScrollRef = useRef(false);
+  const scrollLockTimerRef = useRef<number | null>(null);
+
+  const completedSteps = useMemo(
+    () => [
+      Boolean(buyer && supplier),
+      Boolean(pol && pod && (selectedBookingAgents.length > 0 || bookingAgent)),
+      Boolean(containerSize && loadingDate && productDescription.trim().length > 0),
+      false,
+    ],
+    [
+      buyer,
+      supplier,
+      pol,
+      pod,
+      selectedBookingAgents,
+      bookingAgent,
+      containerSize,
+      loadingDate,
+      productDescription,
+    ],
+  );
+
+  // Sync active timeline step smoothly as user scrolls across booking sections
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") return;
+    const sectionIds = [
+      "section-parties",
+      "section-route",
+      "section-cargo",
+      "section-instructions",
+    ];
+    const elements = sectionIds
+      .map((id, idx) => ({ idx, el: document.getElementById(id) }))
+      .filter((item): item is { idx: number; el: HTMLElement } => Boolean(item.el));
+
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (isProgrammaticScrollRef.current) return;
+        let bestIdx = -1;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
+            const matched = elements.find((item) => item.el === entry.target);
+            if (matched) {
+              bestRatio = entry.intersectionRatio;
+              bestIdx = matched.idx;
+            }
+          }
+        }
+        if (bestIdx !== -1) {
+          setCurrentStep(bestIdx);
+        }
+      },
+      { rootMargin: "-18% 0px -52% 0px", threshold: [0.1, 0.35, 0.65] },
+    );
+
+    elements.forEach(({ el }) => observer.observe(el));
+    const cancelModalPreload = scheduleIdlePreload(
+      "BookingEmailPreviewModal",
+      loadBookingEmailPreviewModal,
+      300,
+    );
+    return () => {
+      observer.disconnect();
+      cancelModalPreload();
+      if (scrollLockTimerRef.current !== null) {
+        window.clearTimeout(scrollLockTimerRef.current);
+      }
+    };
+  }, []);
+
   // Handle Step selection / smooth scroll
   const handleSelectStep = (index: number) => {
     setCurrentStep(index);
+    isProgrammaticScrollRef.current = true;
+    if (scrollLockTimerRef.current !== null) {
+      window.clearTimeout(scrollLockTimerRef.current);
+    }
+    scrollLockTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+    }, 750);
+
     const sectionIds = [
       "section-parties",
       "section-route",
@@ -625,6 +713,29 @@ export function NewBookingPage({
         status: "Draft",
       });
 
+      queryClient.setQueriesData<FullBookingRecord[]>(
+        { queryKey: ["dashboard-bookings"] },
+        (old) => {
+          if (!old) return [draftBooking];
+          const exists = old.some(
+            (b) =>
+              b.id === draftBooking.id ||
+              b.movement_number === draftBooking.movement_number ||
+              b.booking_reference === draftBooking.booking_reference,
+          );
+          if (exists) {
+            return old.map((b) =>
+              b.id === draftBooking.id ||
+              b.movement_number === draftBooking.movement_number ||
+              b.booking_reference === draftBooking.booking_reference
+                ? { ...b, ...draftBooking }
+                : b,
+            );
+          }
+          return [draftBooking, ...old];
+        },
+      );
+
       queryClient.invalidateQueries({ queryKey: ["dashboard-bookings"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
       queryClient.invalidateQueries({ queryKey: ["booking-requests"] });
@@ -661,6 +772,7 @@ export function NewBookingPage({
           new CustomEvent("nashmia_bookings_updated", {
             detail: {
               updated: true,
+              booking: draftBooking,
               id: draftBooking.id,
               movementNumber: draftBooking.movement_number,
               bookingReference: draftBooking.booking_reference,
@@ -679,7 +791,37 @@ export function NewBookingPage({
     setTimeout(() => setDraftSavedToast(false), 3500);
   };
 
-  const handleBookingSuccess = (result?: { movementNumber?: string; reference?: string }) => {
+  const handleBookingSuccess = (result?: {
+    movementNumber?: string;
+    reference?: string;
+    booking?: FullBookingRecord;
+  }) => {
+    if (result?.booking) {
+      const liveBooking = result.booking;
+      queryClient.setQueriesData<FullBookingRecord[]>(
+        { queryKey: ["dashboard-bookings"] },
+        (old) => {
+          if (!old) return [liveBooking];
+          const exists = old.some(
+            (b) =>
+              b.id === liveBooking.id ||
+              b.movement_number === liveBooking.movement_number ||
+              b.booking_reference === liveBooking.booking_reference,
+          );
+          if (exists) {
+            return old.map((b) =>
+              b.id === liveBooking.id ||
+              b.movement_number === liveBooking.movement_number ||
+              b.booking_reference === liveBooking.booking_reference
+                ? { ...b, ...liveBooking }
+                : b,
+            );
+          }
+          return [liveBooking, ...old];
+        },
+      );
+    }
+
     queryClient.invalidateQueries({ queryKey: ["dashboard-bookings"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
     queryClient.invalidateQueries({ queryKey: ["bookings"] });
@@ -696,7 +838,7 @@ export function NewBookingPage({
   };
 
   return (
-    <div className="w-full min-w-0 max-w-full pb-16 text-black space-y-6">
+    <div className="w-full min-w-0 max-w-full pb-16 text-black dark:text-zinc-100 space-y-6">
       {/* TOP HEADER */}
       <BookingHeader
         onBack={onBackToDashboard}
@@ -706,7 +848,11 @@ export function NewBookingPage({
 
       {/* ELEGANT PROGRESS INDICATOR */}
       <div className="mt-4 sm:mt-6">
-        <BookingProgress currentStep={currentStep} onSelectStep={handleSelectStep} />
+        <BookingProgress
+          currentStep={currentStep}
+          completedSteps={completedSteps}
+          onSelectStep={handleSelectStep}
+        />
       </div>
 
       {/* 70% FORM + 30% STICKY SUMMARY LAYOUT */}
@@ -714,27 +860,27 @@ export function NewBookingPage({
         {/* LEFT 70% — BOOKING FORM (col-span-8) */}
         <div className="space-y-8 lg:col-span-8">
           {/* BOOKING / MOVEMENT REFERENCE BANNER */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-4.5 shadow-2xs flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-[#0FA3B1]/10 text-[#0FA3B1] grid place-items-center font-bold text-xs shrink-0">
+          <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-5 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="size-10 rounded-xl bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100 grid place-items-center font-bold text-xs shrink-0">
                 REF
               </div>
               <div>
-                <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
                   Booking & Movement Reference
                 </div>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex items-center gap-2.5 mt-1">
                   <input
                     type="text"
                     value={reference}
                     onChange={(e) => setReference(e.target.value.trim())}
-                    className="font-mono text-sm font-bold text-slate-900 bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-[#0FA3B1] rounded-lg px-3 py-1.5 outline-none transition-all w-56 tracking-tight"
+                    className="font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-zinc-100 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 focus:border-slate-950 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-950/10 dark:focus:ring-white/10 rounded-lg px-3 py-1.5 outline-none transition-all w-56 tracking-tight placeholder:text-slate-400 dark:placeholder:text-zinc-500"
                     placeholder="e.g. NASH-BK-2026-7023"
                   />
                   <button
                     type="button"
                     onClick={() => setReference(generateMovementNumber())}
-                    className="text-xs text-[#0FA3B1] hover:text-[#0D919E] hover:underline font-semibold cursor-pointer"
+                    className="text-xs text-slate-950 dark:text-zinc-100 hover:underline font-semibold cursor-pointer"
                     title="Generate new NASH-BK number"
                   >
                     Regenerate
@@ -742,7 +888,7 @@ export function NewBookingPage({
                 </div>
               </div>
             </div>
-            <div className="text-xs text-slate-500 max-w-xs leading-relaxed">
+            <div className="text-xs text-slate-500 dark:text-zinc-400 max-w-xs leading-relaxed">
               Standard Nashmia Global movement identifier used across forwarder RFQ emails and
               carrier confirmation.
             </div>
@@ -847,14 +993,16 @@ export function NewBookingPage({
           />
 
           {/* BOTTOM ACTIONS BAR FOR MOBILE / TABLET */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white/90 p-4 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between lg:hidden">
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between lg:hidden">
             <div>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-slate-500 dark:text-zinc-400">
                 {rateMode === "ASKING_RATE" ? "Rate Status" : "Estimated Total"}
               </span>
-              <p className="text-lg font-black text-black">
+              <p className="text-lg font-extrabold text-slate-950 dark:text-zinc-100 tabular-nums">
                 {rateMode === "ASKING_RATE" ? (
-                  <span className="text-sm font-semibold text-[#6A80A9]">Quotation Requested</span>
+                  <span className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                    Quotation Requested
+                  </span>
                 ) : (
                   <>
                     $
@@ -871,7 +1019,9 @@ export function NewBookingPage({
                             : matchedRate?.ratePerContainer || 0) * quantity
                         ).toLocaleString()
                       : "—"}{" "}
-                    <span className="text-xs font-normal text-slate-500">{currency}</span>
+                    <span className="text-xs font-normal text-slate-500 dark:text-zinc-400">
+                      {currency}
+                    </span>
                   </>
                 )}
               </p>
@@ -880,7 +1030,7 @@ export function NewBookingPage({
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-4 text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
               >
                 <BookmarkCheck className="size-4" />
                 <span>Draft</span>
@@ -888,7 +1038,7 @@ export function NewBookingPage({
               <button
                 type="button"
                 onClick={handleCreateBooking}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-black px-6 text-xs font-semibold text-white shadow-md hover:bg-slate-800"
+                className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-950 dark:bg-white px-6 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 cursor-pointer"
               >
                 <span>Submit</span>
                 <ArrowRight className="size-4" />
@@ -926,40 +1076,44 @@ export function NewBookingPage({
 
       {/* DRAFT SAVED TOAST */}
       {draftSavedToast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-black px-4 py-3 text-xs font-semibold text-white shadow-2xl animate-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl bg-black dark:bg-[#181C26] dark:border dark:border-white/15 px-4 py-3 text-xs font-semibold text-white shadow-2xl animate-in slide-in-from-bottom-5">
           <Check className="size-4 text-emerald-400" />
           <span>Draft booking state preserved locally.</span>
         </div>
       )}
 
       {/* APPLE LIQUID GLASS EMAIL PREVIEW & DISPATCH MODAL */}
-      <BookingEmailPreviewModal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        reference={reference}
-        buyer={buyer}
-        supplier={supplier}
-        pol={pol}
-        pod={pod}
-        shippingLine={shippingLine}
-        bookingAgent={bookingAgent}
-        selectedBookingAgents={selectedBookingAgents}
-        containerSize={containerSize}
-        quantity={quantity}
-        loadingDate={loadingDate}
-        productDescription={productDescription}
-        instructions={instructions}
-        matchedRate={matchedRate}
-        rateMode={rateMode}
-        customRate={customRate}
-        currency={currency}
-        onSuccess={handleBookingSuccess}
-        onSaveDraft={handleSaveDraft}
-        onViewMovement={() => {
-          setModalOpen(false);
-          onBackToDashboard?.();
-        }}
-      />
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <BookingEmailPreviewModal
+            isOpen={modalOpen}
+            onClose={() => setModalOpen(false)}
+            reference={reference}
+            buyer={buyer}
+            supplier={supplier}
+            pol={pol}
+            pod={pod}
+            shippingLine={shippingLine}
+            bookingAgent={bookingAgent}
+            selectedBookingAgents={selectedBookingAgents}
+            containerSize={containerSize}
+            quantity={quantity}
+            loadingDate={loadingDate}
+            productDescription={productDescription}
+            instructions={instructions}
+            matchedRate={matchedRate}
+            rateMode={rateMode}
+            customRate={customRate}
+            currency={currency}
+            onSuccess={handleBookingSuccess}
+            onSaveDraft={handleSaveDraft}
+            onViewMovement={() => {
+              setModalOpen(false);
+              onBackToDashboard?.();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

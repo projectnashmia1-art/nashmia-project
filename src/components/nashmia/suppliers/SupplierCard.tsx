@@ -2,13 +2,12 @@ import { useState } from "react";
 import {
   Archive,
   ArchiveRestore,
-  Bookmark,
+  Check,
+  Copy,
   Edit2,
   ExternalLink,
   MoreHorizontal,
   Plus,
-  Share2,
-  Star,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -53,14 +52,6 @@ function getCountryFlag(countryCode: string): string {
   return flags[countryCode] || "🌐";
 }
 
-const AVATAR_GRADIENTS = [
-  "from-sky-400 via-teal-400 to-cyan-500",
-  "from-indigo-400 via-sky-400 to-teal-400",
-  "from-amber-400 via-orange-400 to-rose-400",
-  "from-teal-400 via-emerald-400 to-cyan-500",
-  "from-blue-500 via-indigo-400 to-sky-400",
-];
-
 export function SupplierCard({
   supplier,
   index = 0,
@@ -68,132 +59,103 @@ export function SupplierCard({
   onEdit,
   onToggleArchive,
 }: SupplierCardProps) {
-  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
   const initials = getAvatarInitials(supplier.name);
   const flag = getCountryFlag(supplier.countryCode);
   const isInactive = supplier.status === "Inactive" || supplier.status === "Archived";
-  const avatarGradient = AVATAR_GRADIENTS[index % AVATAR_GRADIENTS.length];
 
-  const handleShare = (e: React.MouseEvent) => {
+  const handleCopyEmail = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const shareUrl = window.location.href;
-    navigator.clipboard.writeText(shareUrl);
-    toast.success(`Share link copied for ${supplier.name}`, {
-      description: `${supplier.companyName || supplier.subtitle || "Vendor"} · ${supplier.code}`,
-    });
-  };
-
-  const handleBookmarkToggle = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsBookmarked(!isBookmarked);
-    toast.success(
-      isBookmarked ? `Removed ${supplier.name} from saved` : `Saved ${supplier.name} to favorites`,
-    );
+    if (!supplier.email) return;
+    navigator.clipboard.writeText(supplier.email);
+    setCopiedEmail(true);
+    toast.success("Copied email", { description: supplier.email, duration: 1800 });
+    setTimeout(() => setCopiedEmail(false), 1800);
   };
 
   return (
     <div
       onClick={() => onSelect(supplier)}
       style={{
-        animationDelay: `${index * 30}ms`,
-        background: "linear-gradient(180deg, #FFFFFF 0%, #F5FBFC 45%, #D4F0F6 100%)",
+        animationDelay: `${index * 25}ms`,
       }}
       className={cn(
-        "group relative flex min-h-[380px] w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[32px] sm:rounded-[36px] border border-white/90 p-6 sm:p-7 shadow-[0_20px_45px_-12px_rgba(15,163,177,0.16),0_4px_16px_rgba(0,0,0,0.02)] transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_28px_55px_-12px_rgba(15,163,177,0.22)] active:translate-y-0",
-        isInactive && "opacity-75 grayscale-[20%]",
+        "group relative flex h-full w-full cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-5 transition-all duration-150 hover:border-slate-300 dark:hover:border-white/20 hover:shadow-[0_10px_28px_-12px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.5)]",
+        isInactive && "opacity-75",
       )}
     >
-      {/* Specular Edge Highlight */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white to-transparent" />
-
-      {/* TOP ROW: Circular Avatar & Share/Actions Button */}
       <div>
-        <div className="flex items-start justify-between">
-          {/* Circular Portrait Avatar with Flag Badge */}
-          <div className="relative">
-            <div
-              className={cn(
-                "size-16 sm:size-17 rounded-full border-2 border-white bg-gradient-to-br p-0.5 shadow-[0_6px_18px_rgba(15,163,177,0.2)] flex items-center justify-center transition-transform duration-300 group-hover:scale-105",
-                avatarGradient,
-              )}
-            >
-              <div className="size-full rounded-full bg-white/20 backdrop-blur-xs flex items-center justify-center text-white font-bold text-[18px] tracking-tight">
-                {initials}
-              </div>
+        {/* Header: Monogram + Identity + Actions */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-xs font-bold tracking-tight text-white dark:text-zinc-100">
+              {initials}
             </div>
-            <span
-              className="absolute -bottom-1 -right-1 flex size-6 items-center justify-center rounded-full bg-white text-xs shadow-xs border border-slate-100"
-              title={supplier.country}
-            >
-              {flag}
-            </span>
+            <div className="min-w-0">
+              <h3 className="text-[15.5px] font-bold text-slate-950 dark:text-zinc-100 tracking-tight truncate leading-snug">
+                {supplier.name}
+              </h3>
+              <p className="text-[12.5px] font-medium text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                {supplier.companyName || supplier.subtitle || supplier.loadPointType}
+              </p>
+            </div>
           </div>
 
-          {/* Top Right: Share & Dropdown Menu */}
-          <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleShare}
-              title="Share Supplier Profile"
-              className="grid size-9 place-items-center rounded-full text-slate-500 hover:text-slate-900 hover:bg-white/80 transition-colors"
-            >
-              <Share2 className="size-4.5 stroke-[1.8]" />
-            </button>
-
+          <div onClick={(e) => e.stopPropagation()} className="shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   aria-label={`Options for ${supplier.name}`}
-                  className="grid size-9 place-items-center rounded-full text-slate-400 hover:text-slate-900 hover:bg-white/80 transition-colors focus:outline-none"
+                  className="grid size-8 place-items-center rounded-lg text-slate-400 dark:text-zinc-500 hover:text-slate-950 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors focus:outline-none cursor-pointer"
                 >
-                  <MoreHorizontal className="size-4 stroke-[1.8]" />
+                  <MoreHorizontal className="size-4" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="end"
-                className="w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                className="w-52 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#14171F] p-1.5 shadow-xl"
               >
-                <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
                   {supplier.name}
                 </DropdownMenuLabel>
                 <DropdownMenuItem
                   onClick={() => onSelect(supplier)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
-                  <ExternalLink className="size-3.5 text-[#0FA3B1]" />
+                  <ExternalLink className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span>View Full Profile</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => onEdit(supplier)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-slate-700 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
-                  <Edit2 className="size-3.5 text-slate-400" />
+                  <Edit2 className="size-3.5 text-slate-400 dark:text-zinc-500" />
                   <span>Edit Supplier</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link
                     to="/new-booking"
                     search={{ supplierId: supplier.id }}
-                    className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-semibold text-[#0FA3B1] hover:bg-[#E8F5F6]"
+                    className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-semibold text-slate-950 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                   >
-                    <Plus className="size-3.5 text-[#0FA3B1]" />
+                    <Plus className="size-3.5 text-slate-950 dark:text-zinc-100" />
                     <span>Create Booking</span>
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuSeparator className="my-1 bg-slate-100" />
+                <DropdownMenuSeparator className="my-1 bg-slate-100 dark:bg-white/10" />
                 <DropdownMenuItem
                   onClick={() => onToggleArchive(supplier.id)}
-                  className="flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-slate-600 hover:bg-slate-100"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] dark:focus:bg-white/[0.06]"
                 >
                   {supplier.status === "Active" ? (
                     <>
-                      <Archive className="size-3.5 text-amber-600" />
+                      <Archive className="size-3.5 text-amber-600 dark:text-amber-400" />
                       <span>Archive Supplier</span>
                     </>
                   ) : (
                     <>
-                      <ArchiveRestore className="size-3.5 text-emerald-600" />
+                      <ArchiveRestore className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>Activate Supplier</span>
                     </>
                   )}
@@ -203,85 +165,104 @@ export function SupplierCard({
           </div>
         </div>
 
-        {/* IDENTITY SECTION: Big Name, Role/Company, Tag Pills */}
-        <div className="mt-4">
-          <h3 className="text-[21px] sm:text-[22px] font-bold text-slate-900 tracking-tight leading-snug">
-            {supplier.name}
-          </h3>
-          <p className="text-[13.5px] font-medium text-slate-500 mt-0.5 truncate">
-            {supplier.companyName ||
-              supplier.subtitle ||
-              `${supplier.loadPointType} · ${supplier.city}`}
-          </p>
+        {/* Unboxed Metadata Line */}
+        <div className="mt-3 flex items-center gap-1.5 text-[12px] text-slate-500 dark:text-zinc-400 min-w-0">
+          <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200 tabular-nums shrink-0">
+            {supplier.code}
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-zinc-600">
+            ·
+          </span>
+          <span className="shrink-0">
+            {flag} {supplier.country}
+          </span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-zinc-600">
+            ·
+          </span>
+          <span className="truncate">{supplier.loadPointType}</span>
+        </div>
 
-          {/* Tag Pills (Matching uploaded design style) */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full bg-white/90 border border-slate-200/60 px-3 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs">
-              {supplier.countryCode} · {supplier.country}
+        {/* Clean Key-Value Details */}
+        <div className="mt-4 space-y-2 border-t border-slate-100 dark:border-white/[0.06] pt-3.5 text-[12.5px]">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-slate-400 dark:text-zinc-500 shrink-0">Load Point</span>
+            <span className="font-medium text-slate-900 dark:text-zinc-200 truncate text-right">
+              {supplier.loadPoint || supplier.city || "—"}
             </span>
-            <span className="rounded-full bg-white/90 border border-slate-200/60 px-3 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs">
-              {supplier.loadPointType} · {supplier.city || supplier.loadPointCity}
-            </span>
-            <span className="rounded-full bg-white/90 border border-slate-200/60 px-2.5 py-0.5 text-[10.5px] font-mono font-semibold text-slate-500 shadow-2xs">
-              {supplier.code}
-            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-slate-400 dark:text-zinc-500 shrink-0">Contact</span>
+            {supplier.email ? (
+              <button
+                type="button"
+                onClick={handleCopyEmail}
+                title="Copy email"
+                className="group/copy inline-flex items-center gap-1.5 min-w-0 font-medium text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              >
+                <span className="truncate">{supplier.contactPerson || supplier.email}</span>
+                {copiedEmail ? (
+                  <Check className="size-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <Copy className="size-3 text-slate-300 dark:text-zinc-600 group-hover/copy:text-slate-700 dark:group-hover/copy:text-zinc-200 shrink-0 transition-colors" />
+                )}
+              </button>
+            ) : (
+              <span className="font-medium text-slate-900 dark:text-zinc-200 truncate">
+                {supplier.contactPerson || "—"}
+              </span>
+            )}
           </div>
         </div>
 
-        {/* 3-COLUMN METRICS SECTION (Exact same hierarchy as uploaded design) */}
-        <div className="mt-6 grid grid-cols-3 gap-2 border-t border-slate-200/50 pt-4">
-          {/* Col 1: Rating */}
-          <div className="flex flex-col">
-            <span className="flex items-center gap-1 text-[15px] font-bold text-slate-900 leading-tight">
-              <Star className="size-3.5 fill-slate-900 text-slate-900" />
-              <span>4.9</span>
-            </span>
-            <span className="text-[11.5px] font-medium text-slate-400 mt-0.5">Rating</span>
+        {/* 3 Real Operational Metrics */}
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-100 dark:border-white/[0.06] pt-3.5">
+          <div>
+            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">Active</p>
+            <p className="text-[15px] font-bold text-slate-950 dark:text-zinc-100 leading-tight mt-0.5 tabular-nums">
+              {supplier.activeContainers}
+            </p>
           </div>
-
-          {/* Col 2: Pipeline / Active Units */}
-          <div className="flex flex-col">
-            <span className="text-[15px] font-bold text-slate-900 leading-tight">
-              {supplier.activeContainers} Active
-            </span>
-            <span className="text-[11.5px] font-medium text-slate-400 mt-0.5">Pipeline</span>
+          <div>
+            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">Total Units</p>
+            <p className="text-[15px] font-bold text-slate-950 dark:text-zinc-100 leading-tight mt-0.5 tabular-nums">
+              {supplier.totalContainersMoved}
+            </p>
           </div>
-
-          {/* Col 3: Volume / Total */}
-          <div className="flex flex-col">
-            <span className="text-[15px] font-bold text-slate-900 leading-tight">
-              {supplier.totalContainersMoved} Units
-            </span>
-            <span className="text-[11.5px] font-medium text-slate-400 mt-0.5">Total Vol</span>
+          <div>
+            <p className="text-[11px] font-medium text-slate-400 dark:text-zinc-500">Status</p>
+            <p
+              className={cn(
+                "text-[13px] font-semibold leading-tight mt-1",
+                supplier.status === "Active"
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-slate-400 dark:text-zinc-500",
+              )}
+            >
+              {supplier.status}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* BOTTOM ACTION BUTTONS: Wide Pill "Get in touch" + Circular Bookmark Button */}
-      <div className="mt-6 flex items-center gap-2.5">
-        {/* Main wide pill button */}
+      {/* Minimal Action Footer */}
+      <div className="mt-4 flex items-center gap-2 border-t border-slate-100 dark:border-white/[0.06] pt-3.5">
         <button
           type="button"
           onClick={() => onSelect(supplier)}
-          className="flex-1 rounded-full bg-white/95 hover:bg-white text-slate-900 font-semibold text-[13.5px] py-3 px-5 shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-white/90 transition-all duration-200 hover:shadow-[0_8px_24px_rgba(15,163,177,0.14)] active:scale-[0.98] text-center"
+          className="flex-1 h-9 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:border-slate-300 dark:hover:border-white/20 text-slate-900 dark:text-zinc-200 font-semibold text-xs px-3 transition-colors text-center cursor-pointer whitespace-nowrap"
         >
-          Get in touch
+          View Profile
         </button>
 
-        {/* Circular Bookmark Button */}
-        <button
-          type="button"
-          onClick={handleBookmarkToggle}
-          title={isBookmarked ? "Remove bookmark" : "Save bookmark"}
-          className={cn(
-            "size-11 sm:size-12 rounded-full flex items-center justify-center shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-white/90 shrink-0 transition-all duration-200 hover:scale-105 active:scale-95",
-            isBookmarked
-              ? "bg-[#0FA3B1] text-white border-[#0FA3B1] shadow-[0_4px_14px_rgba(15,163,177,0.3)]"
-              : "bg-white hover:bg-slate-50 text-slate-800",
-          )}
+        <Link
+          to="/new-booking"
+          search={{ supplierId: supplier.id }}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-zinc-200 px-3.5 text-xs font-semibold text-white transition-colors shrink-0 whitespace-nowrap"
         >
-          <Bookmark className={cn("size-4.5 stroke-[2]", isBookmarked && "fill-white")} />
-        </button>
+          <Plus className="size-3.5" />
+          <span>Book</span>
+        </Link>
       </div>
     </div>
   );

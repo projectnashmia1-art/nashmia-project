@@ -2,32 +2,21 @@ import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from "react
 import {
   Anchor,
   ArrowLeft,
-  ArrowRight,
   ArrowLeftRight,
   Bell,
   Box,
   Building2,
-  Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
   Clock,
   Download,
-  ExternalLink,
-  FileCheck2,
   FileText,
-  HelpCircle,
   Loader2,
-  MapPin,
-  Play,
-  RotateCcw,
   Share2,
   Ship,
   Star,
-  Truck,
-  Warehouse,
-  X,
   Eye,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -37,14 +26,11 @@ import {
   fetchShipmentAlertsFromSupabase,
   getShipmentSubscription,
 } from "@/lib/tracking-alerts-service";
-import {
-  getSavedDocuments,
-  type DriveFile,
-  type FileType,
-} from "@/components/nashmia/documents/documents-data";
+import type { DriveFile, FileType } from "@/components/nashmia/documents/documents-data";
 import { getTrackingProviderConfig } from "@/lib/tracking-adapter";
 import { useSupabaseRealtime } from "@/hooks/use-supabase-realtime";
 import { fetchMovementDocuments, type BookingDocumentRow } from "@/lib/movement-document-service";
+import { getOriginalDocumentBlob, triggerBrowserFileDownload } from "@/lib/client-document-store";
 const TrackingMapSection = lazy(() =>
   import("./TrackingMapSection").then((m) => ({ default: m.TrackingMapSection })),
 );
@@ -64,7 +50,6 @@ export interface ShipmentTrackingViewProps {
   isStandalonePage?: boolean;
 }
 
-// Helper to get country flag emoji
 function getCountryFlag(countryOrCode?: string | null): string {
   if (!countryOrCode) return "🌐";
   const clean = countryOrCode.trim().toUpperCase();
@@ -101,7 +86,6 @@ function getCountryFlag(countryOrCode?: string | null): string {
   return "🌐";
 }
 
-// Helper to extract 2-letter country code from address / port strings
 function extractCountryCode(text?: string | null): string {
   if (!text) return "GB";
   const t = text.toUpperCase();
@@ -144,8 +128,6 @@ export function ShipmentTrackingView({
   movementId,
   selectedContainerNumber,
   onBack,
-  onClose,
-  isStandalonePage = false,
 }: ShipmentTrackingViewProps) {
   const [activeTab, setActiveTab] = useState<"info" | "documents">("info");
   const [isFavorited, setIsFavorited] = useState(false);
@@ -161,7 +143,6 @@ export function ShipmentTrackingView({
   const { user } = useAuth();
   const providerConfig = useMemo(() => getTrackingProviderConfig(), []);
 
-  // Extract structured properties from the movement/booking record with real data
   const movementRef = useMemo(() => {
     return (
       (booking as { movement_number?: string })?.movement_number ||
@@ -172,7 +153,6 @@ export function ShipmentTrackingView({
     );
   }, [booking, movementId]);
 
-  // Load real alerts dynamically for this shipment
   useEffect(() => {
     let active = true;
     if (!movementRef || movementRef === "—") {
@@ -191,7 +171,6 @@ export function ShipmentTrackingView({
     };
   }, [movementRef, booking]);
 
-  // Load real documents linked strictly to this movement from Supabase and server
   const loadShipmentDocuments = useCallback(async () => {
     if (!movementRef || movementRef === "—") {
       setMovementDocuments([]);
@@ -202,7 +181,6 @@ export function ShipmentTrackingView({
       const cleanRef = movementRef.trim().toUpperCase();
       const bkId = (booking as { id?: string })?.id;
 
-      // 1. Fetch strictly from Supabase booking_documents table
       const supabaseDocs = await fetchMovementDocuments({
         movementRef: cleanRef,
         bookingId: bkId,
@@ -231,7 +209,7 @@ export function ShipmentTrackingView({
               id: "owner-fwd",
               name: "Verified Freight Forwarder",
               email: "operations@nashmia.com",
-              avatarBg: "bg-blue-600 text-white",
+              avatarBg: "bg-slate-900 text-white",
               avatarText: "F",
             },
           ],
@@ -266,7 +244,6 @@ export function ShipmentTrackingView({
         };
       });
 
-      // 2. Query /api/documents strictly by exact movement number
       let serverMatched: DriveFile[] = [];
       try {
         const res = await fetch(`/api/documents?movementNumber=${encodeURIComponent(movementRef)}`);
@@ -282,7 +259,6 @@ export function ShipmentTrackingView({
                 .trim()
                 .toUpperCase();
               const docBkId = doc.metadata?.bookingId;
-              // Strict exact match only
               return (cleanRef && docMov === cleanRef) || (bkId && docBkId === bkId);
             });
           }
@@ -291,7 +267,6 @@ export function ShipmentTrackingView({
         console.warn("[ShipmentTrackingView] Notice querying /api/documents:", srvErr);
       }
 
-      // Merge and deduplicate by document id or normalized name
       const seen = new Set<string>();
       const combined: DriveFile[] = [];
 
@@ -317,7 +292,6 @@ export function ShipmentTrackingView({
     loadShipmentDocuments();
   }, [loadShipmentDocuments]);
 
-  // Real-time listener on booking_documents table
   useSupabaseRealtime<BookingDocumentRow>({
     table: "booking_documents",
     filter: (booking as { id?: string })?.id
@@ -335,14 +309,12 @@ export function ShipmentTrackingView({
     },
   });
 
-  // Real events from Supabase
   const bookingEvents = useMemo(() => {
     const rawEvents = (booking as { events?: BookingEventRow[] })?.events;
     if (Array.isArray(rawEvents)) return rawEvents;
     return [];
   }, [booking]);
 
-  // Primary container (respects selectedContainerNumber if passed)
   const primaryContainer = useMemo(() => {
     const rawContainers = (booking as { containers?: BookingContainerRow[] })?.containers;
     if (Array.isArray(rawContainers) && rawContainers.length > 0) {
@@ -377,7 +349,6 @@ export function ShipmentTrackingView({
     (booking as { container_size?: string })?.container_size ||
     "40HC";
 
-  // Dynamic milestone events resolved from real Supabase booking_events
   const gateInEvent = useMemo(() => {
     return bookingEvents.find((e) => {
       const type = (e.event_type || "").toLowerCase();
@@ -425,7 +396,6 @@ export function ShipmentTrackingView({
     });
   }, [bookingEvents]);
 
-  // Carrier & Vessel
   const carrier =
     (booking as { shipping_line?: { name?: string } })?.shipping_line?.name ||
     (booking as { carrier?: string })?.carrier ||
@@ -459,27 +429,26 @@ export function ShipmentTrackingView({
   const productDescription =
     (booking as { product_description?: string })?.product_description || "Commercial Cargo";
 
-  // Location nodes
   const originCity = useMemo(() => {
     if (booking?.origin) {
-      const part = booking.origin.split(",")[0].trim();
+      const part = String(booking.origin).split(",")[0].trim();
       if (part) return part;
     }
-    return booking?.pol_name || "POL";
+    return (booking?.pol_name as string) || "POL";
   }, [booking]);
 
   const originCountry = useMemo(() => {
-    return extractCountryCode(booking?.origin || booking?.pol_name || "GB");
+    return extractCountryCode((booking?.origin as string) || (booking?.pol_name as string) || "GB");
   }, [booking]);
 
   const polCity = useMemo(() => {
-    if (booking?.pol_name) return booking.pol_name;
-    if (booking?.origin) return booking.origin.split(",")[0].trim();
+    if (booking?.pol_name) return String(booking.pol_name);
+    if (booking?.origin) return String(booking.origin).split(",")[0].trim();
     return "POL";
   }, [booking]);
 
   const polCountry = useMemo(() => {
-    return extractCountryCode(booking?.pol_name || booking?.origin || "GB");
+    return extractCountryCode((booking?.pol_name as string) || (booking?.origin as string) || "GB");
   }, [booking]);
 
   const transshipmentCity = "—";
@@ -487,17 +456,18 @@ export function ShipmentTrackingView({
 
   const destCity = useMemo(() => {
     if (booking?.destination) {
-      const part = booking.destination.split(",")[0].trim();
+      const part = String(booking.destination).split(",")[0].trim();
       if (part) return part;
     }
-    return booking?.pod_name || "POD";
+    return (booking?.pod_name as string) || "POD";
   }, [booking]);
 
   const destCountry = useMemo(() => {
-    return extractCountryCode(booking?.destination || booking?.pod_name || "PK");
+    return extractCountryCode(
+      (booking?.destination as string) || (booking?.pod_name as string) || "PK",
+    );
   }, [booking]);
 
-  // Formatted ETA & ETD
   const etaFormatted = (booking as { eta?: string })?.eta
     ? new Date((booking as { eta?: string }).eta!).toLocaleDateString("en-GB", {
         day: "numeric",
@@ -514,7 +484,6 @@ export function ShipmentTrackingView({
       })
     : "—";
 
-  // Handle Share
   const handleShare = () => {
     if (typeof window !== "undefined") {
       const shareUrl = `${window.location.origin}/tracking?ref=${encodeURIComponent(movementRef)}`;
@@ -531,19 +500,16 @@ export function ShipmentTrackingView({
     }
   };
 
-  // Synchronize subscription status from saved preferences
   useEffect(() => {
     const sub = getShipmentSubscription(movementRef, user?.email || undefined);
     setIsSubscribed(Boolean(sub.emailEnabled || sub.inAppToastEnabled));
   }, [movementRef, user?.email]);
 
-  // Handle Subscribe - Opens Subscription Configuration
   const handleSubscribe = () => {
     setAlertsModalTab("subscribe");
     setShowAlertsModal(true);
   };
 
-  // Handle Favorite
   const handleFavoriteToggle = () => {
     setIsFavorited((prev) => {
       const next = !prev;
@@ -556,7 +522,6 @@ export function ShipmentTrackingView({
     });
   };
 
-  // Handle Open Document in New Tab (View action)
   const handleViewDoc = useCallback((doc: DriveFile) => {
     const directUrl =
       doc.url ||
@@ -594,12 +559,33 @@ export function ShipmentTrackingView({
     toast.info(`Document "${doc.name}" is synchronizing from forwarder email.`);
   }, []);
 
-  // Handle Real Document Download
-  const handleDownloadDoc = useCallback((doc: DriveFile) => {
+  const handleDownloadDoc = useCallback(async (doc: DriveFile) => {
+    const filename =
+      doc.metadata?.originalFilename || doc.metadata?.fileName || doc.name || "document.pdf";
+    const keysToCheck = [
+      doc.id,
+      doc.metadata?.storagePath,
+      doc.metadata?.originalFilename,
+      doc.name,
+    ].filter(Boolean) as string[];
+
+    for (const key of keysToCheck) {
+      try {
+        const stored = await getOriginalDocumentBlob(key);
+        if (stored && stored.blob && stored.blob.size > 0) {
+          triggerBrowserFileDownload(stored.blob, stored.filename || filename);
+          toast.success(`Downloaded original document: ${stored.filename || filename}`);
+          return;
+        }
+      } catch {
+        // Fall back to network
+      }
+    }
+
     if (doc.metadata?.storagePath) {
       const a = document.createElement("a");
-      a.href = `/api/documents/download?path=${encodeURIComponent(doc.metadata.storagePath)}`;
-      a.download = doc.metadata?.originalFilename || doc.metadata?.fileName || doc.name;
+      a.href = `/api/documents/download?path=${encodeURIComponent(doc.metadata.storagePath)}&download=true&filename=${encodeURIComponent(filename)}`;
+      a.download = filename;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
@@ -612,8 +598,7 @@ export function ShipmentTrackingView({
     const msgId = doc.metadata?.gmailMessageId || doc.metadata?.emailMessageId;
     const attId = (doc.metadata as Record<string, unknown>)?.attachmentId as string | undefined;
     if (msgId && attId) {
-      const filename = doc.metadata?.originalFilename || doc.metadata?.fileName || doc.name;
-      const downloadEndpoint = `/api/gmail/attachment?messageId=${encodeURIComponent(msgId)}&attachmentId=${encodeURIComponent(attId)}&filename=${encodeURIComponent(filename)}&mimeType=${encodeURIComponent(doc.metadata?.fileFormat || "application/octet-stream")}`;
+      const downloadEndpoint = `/api/gmail/attachment?messageId=${encodeURIComponent(msgId)}&attachmentId=${encodeURIComponent(attId)}&filename=${encodeURIComponent(filename)}&mimeType=${encodeURIComponent(doc.metadata?.fileFormat || "application/octet-stream")}&download=true`;
       const a = document.createElement("a");
       a.href = downloadEndpoint;
       a.download = filename;
@@ -633,8 +618,11 @@ export function ShipmentTrackingView({
       !downloadUrl.startsWith("https://drive.nashmia.com")
     ) {
       const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = doc.metadata?.originalFilename || doc.metadata?.fileName || doc.name;
+      const urlWithParam = downloadUrl.includes("?")
+        ? `${downloadUrl}&download=true`
+        : `${downloadUrl}?download=true`;
+      a.href = urlWithParam;
+      a.download = filename;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
@@ -647,15 +635,16 @@ export function ShipmentTrackingView({
     toast.info(`Document "${doc.name}" is synchronizing from forwarder email.`);
   }, []);
 
-  // If no booking or movement is present, render clean empty state
   if (!booking && !movementId) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[500px] p-8 text-center bg-white rounded-2xl border border-slate-200 m-6">
-        <Ship className="size-12 text-slate-300 mb-3" />
-        <h3 className="text-lg font-bold text-slate-900">No Active Shipment Selected</h3>
-        <p className="text-sm text-slate-500 max-w-md mt-1">
-          Select a booking from the Movements or Requests list to view real-time visual tracking,
-          milestones, and telemetry.
+      <div className="flex flex-col items-center justify-center min-h-[500px] p-8 text-center bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/80 dark:border-white/10 m-6">
+        <Ship className="size-10 text-slate-300 dark:text-zinc-600 mb-3" />
+        <h3 className="text-base font-semibold text-slate-950 dark:text-zinc-100">
+          No Active Shipment Selected
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mt-1">
+          Select a booking from Movements or Requests to view visual tracking, milestones, and
+          transport documents.
         </p>
         <button
           type="button"
@@ -663,9 +652,9 @@ export function ShipmentTrackingView({
             if (onBack) onBack();
             else if (typeof window !== "undefined") window.location.href = "/";
           }}
-          className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer"
+          className="mt-5 inline-flex items-center gap-2 rounded-xl bg-slate-950 dark:bg-white px-4 py-2 text-xs font-medium text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-3.5" />
           <span>Back to Dashboard</span>
         </button>
       </div>
@@ -673,106 +662,103 @@ export function ShipmentTrackingView({
   }
 
   return (
-    <div className="relative flex flex-col min-h-full w-full bg-[#F5F7FA] text-slate-800 antialiased font-sans">
-      {/* ================= DESKTOP & MOBILE WRAPPER ================= */}
+    <div className="relative flex flex-col min-h-full w-full bg-white dark:bg-[#090B0E] text-slate-800 dark:text-zinc-100 antialiased font-sans">
       <div className="flex flex-col lg:flex-row flex-1 w-full min-h-0">
         {/* ================= LEFT SIDEBAR: SHIPMENT TIMELINE ================= */}
-        <aside className="w-full lg:w-[350px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200/90 bg-white p-5 lg:p-6 lg:min-h-full flex flex-col justify-start z-10">
-          {/* Top Section: POD (Port of Discharge) Box */}
-          <div className="rounded-[18px] border border-slate-200/80 p-3.5 sm:p-4 bg-white shadow-2xs">
+        <aside className="w-full lg:w-[340px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] p-5 lg:p-6 lg:min-h-full flex flex-col justify-start z-10">
+          {/* POD Summary Card */}
+          <div className="rounded-2xl border border-slate-200/80 dark:border-white/10 p-4 bg-white dark:bg-[#151820]">
             <div className="flex items-center gap-3">
-              {/* Clock / Timer in square icon */}
-              <div className="grid size-10 place-items-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 shrink-0">
-                <Clock className="size-5 stroke-[1.8]" />
+              <div className="grid size-10 place-items-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#111318] text-slate-600 dark:text-zinc-300 shrink-0">
+                <Clock className="size-4.5" />
               </div>
               <div className="min-w-0 flex-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                  POD
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block">
+                  POD · Estimated Arrival
                 </span>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <Play className="size-2.5 fill-slate-800 text-slate-800 shrink-0" />
-                  <span className="text-[15px] font-extrabold text-slate-900 truncate">
+                  <span className="text-sm font-semibold text-slate-950 dark:text-zinc-100 truncate">
                     {destCity}
                   </span>
-                  <span className="text-base shrink-0 leading-none">
+                  <span className="text-sm shrink-0 leading-none">
                     {getCountryFlag(destCountry)}
                   </span>
                 </div>
-                <span className="text-xs font-medium text-slate-500 block mt-0.5">
+                <span className="text-xs tabular-nums text-slate-500 dark:text-zinc-400 block mt-0.5">
                   {etaFormatted}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Sub-bar: View Alerts List Option */}
+          {/* Alerts Trigger Bar */}
           <button
             type="button"
             onClick={() => {
               setAlertsModalTab("alerts");
               setShowAlertsModal(true);
             }}
-            className="mt-3 w-full rounded-xl bg-[#EAEFF5] hover:bg-[#E1E8F0] px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 transition-colors cursor-pointer group"
+            className="mt-3 w-full rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#151820] hover:bg-slate-100/70 dark:hover:bg-white/[0.06] px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2">
-              <span className="group-hover:text-slate-900 transition-colors">Alerts List</span>
-              <span className="text-[10px] font-extrabold bg-white border border-slate-300/80 px-2 py-0.5 rounded-full text-[#009EE2] shadow-2xs">
-                {alertsCount}
+              <span>Alerts List</span>
+              <span className="tabular-nums font-semibold text-slate-950 dark:text-zinc-100">
+                ({alertsCount})
               </span>
             </div>
-            <ArrowLeftRight className="size-3.5 text-slate-600 group-hover:text-slate-900 transition-colors" />
+            <ArrowLeftRight className="size-3.5 text-slate-400 dark:text-zinc-500" />
           </button>
 
-          {/* Timezone Note */}
-          <p className="mt-3 px-1 text-[11px] italic text-slate-400 font-sans">
-            All dates are UTC time
+          <p className="mt-3 px-1 text-[11px] text-slate-400 dark:text-zinc-500">
+            All timestamps displayed in UTC
           </p>
 
-          {/* ================= VERTICAL TIMELINE CONNECTING EVENTS ================= */}
-          <div className="mt-6 space-y-0 relative pl-2">
-            {/* 1. NODE: ORIGIN (Kettering / Factory) */}
+          {/* VERTICAL TIMELINE */}
+          <div className="mt-5 space-y-0 relative pl-1">
+            {/* 1. ORIGIN */}
             <div className="relative flex items-start gap-3.5 pb-6">
-              {/* Factory Icon in Navy Circle */}
-              <div className="relative z-10 grid size-8 shrink-0 place-items-center rounded-full bg-[#0D1F3C] text-white shadow-xs">
-                <Building2 className="size-4" />
+              <div className="relative z-10 grid size-7 shrink-0 place-items-center rounded-full bg-slate-950 dark:bg-white text-white dark:text-slate-950">
+                <Building2 className="size-3.5" />
               </div>
-              {/* Vertical connecting line down */}
-              <div className="absolute left-4 top-8 bottom-0 w-[2px] bg-[#0D1F3C]" />
+              <div className="absolute left-3.5 top-7 bottom-0 w-px bg-slate-200 dark:bg-white/15" />
 
-              <div className="pt-1 min-w-0">
+              <div className="pt-0.5 min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[14px] font-bold text-slate-900">{originCity}</span>
+                  <span className="text-[13.5px] font-semibold text-slate-950 dark:text-zinc-100">
+                    {originCity}
+                  </span>
                   <span className="text-sm leading-none">{getCountryFlag(originCountry)}</span>
                 </div>
+                <p className="text-[11px] text-slate-400 dark:text-zinc-500">Origin dispatch</p>
               </div>
             </div>
 
-            {/* 2. NODE: DEPARTURE PORT (London Gateway) */}
+            {/* 2. DEPARTURE PORT */}
             <div className="relative flex items-start gap-3.5 pb-6">
-              {/* Anchor in Navy Circle */}
-              <div className="relative z-10 grid size-8 shrink-0 place-items-center rounded-full bg-[#0D1F3C] text-white shadow-xs">
-                <Anchor className="size-4" />
+              <div className="relative z-10 grid size-7 shrink-0 place-items-center rounded-full bg-slate-950 dark:bg-white text-white dark:text-slate-950">
+                <Anchor className="size-3.5" />
               </div>
-              {/* Vertical connecting line down */}
-              <div className="absolute left-4 top-8 bottom-0 w-[2px] bg-[#0D1F3C]" />
+              <div className="absolute left-3.5 top-7 bottom-0 w-px bg-slate-200 dark:bg-white/15" />
 
-              <div className="pt-1 flex-1 min-w-0 space-y-3">
+              <div className="pt-0.5 flex-1 min-w-0 space-y-3">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[14px] font-bold text-slate-900">{polCity}</span>
+                  <span className="text-[13.5px] font-semibold text-slate-950 dark:text-zinc-100">
+                    {polCity}
+                  </span>
                   <span className="text-sm leading-none">{getCountryFlag(polCountry)}</span>
                 </div>
 
-                {/* Sub-event 1: Gate-In */}
-                <div className="space-y-0.5 text-left">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                {/* Gate-In */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-zinc-200">
                     {gateInEvent || loadedEvent || departedEvent ? (
-                      <Check className="size-3.5 stroke-[3] text-slate-900 shrink-0" />
+                      <Check className="size-3.5 stroke-[2.5] text-emerald-600 dark:text-emerald-400 shrink-0" />
                     ) : (
-                      <Play className="size-2.5 fill-slate-400 text-slate-400 shrink-0" />
+                      <span className="size-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 shrink-0 ml-1" />
                     )}
                     <span>Container gate in at departure port</span>
                   </div>
-                  <p className="text-[11px] text-slate-400 pl-5">
+                  <p className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500 pl-5.5">
                     {gateInEvent?.occurred_at || gateInEvent?.event_date
                       ? new Date(
                           gateInEvent.occurred_at || gateInEvent.event_date,
@@ -785,20 +771,17 @@ export function ShipmentTrackingView({
                   </p>
                 </div>
 
-                {/* Sub-event 2: Loaded on vessel */}
-                <div className="space-y-0.5 text-left">
-                  <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-800">
-                    <div className="flex items-center gap-1.5">
-                      {loadedEvent || departedEvent ? (
-                        <Check className="size-3.5 stroke-[3] text-slate-900 shrink-0" />
-                      ) : (
-                        <Play className="size-2.5 fill-slate-400 text-slate-400 shrink-0" />
-                      )}
-                      <span>Container loaded on vessel</span>
-                    </div>
-                    <ChevronDown className="size-3.5 text-slate-400" />
+                {/* Loaded on vessel */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-zinc-200">
+                    {loadedEvent || departedEvent ? (
+                      <Check className="size-3.5 stroke-[2.5] text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <span className="size-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 shrink-0 ml-1" />
+                    )}
+                    <span>Container loaded on vessel</span>
                   </div>
-                  <p className="text-[11px] text-slate-400 pl-5">
+                  <p className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500 pl-5.5">
                     {loadedEvent?.occurred_at || loadedEvent?.event_date
                       ? new Date(
                           loadedEvent.occurred_at || loadedEvent.event_date,
@@ -811,22 +794,17 @@ export function ShipmentTrackingView({
                   </p>
                 </div>
 
-                {/* Sub-event 3: Vessel Departure */}
-                <div className="space-y-0.5 text-left">
-                  <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-800">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {departedEvent ? (
-                        <Check className="size-3.5 stroke-[3] text-slate-900 shrink-0" />
-                      ) : (
-                        <Play className="size-2.5 fill-slate-400 text-slate-400 shrink-0" />
-                      )}
-                      <span className="truncate">Vessel departure</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <ChevronDown className="size-3.5 text-slate-400" />
-                    </div>
+                {/* Vessel Departure */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-zinc-200">
+                    {departedEvent ? (
+                      <Check className="size-3.5 stroke-[2.5] text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <span className="size-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 shrink-0 ml-1" />
+                    )}
+                    <span>Vessel departure</span>
                   </div>
-                  <p className="text-[11px] text-slate-400 pl-5">
+                  <p className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500 pl-5.5">
                     {departedEvent?.occurred_at || departedEvent?.event_date
                       ? new Date(
                           departedEvent.occurred_at || departedEvent.event_date,
@@ -841,78 +819,64 @@ export function ShipmentTrackingView({
               </div>
             </div>
 
-            {/* 3. NODE: IN-TRANSIT VESSEL MARKER */}
+            {/* 3. IN-TRANSIT VESSEL MARKER */}
             <div className="relative flex items-center gap-3.5 pb-6">
-              {/* Ship Icon centered along the line */}
-              <div className="relative z-10 grid size-8 shrink-0 place-items-center rounded-full bg-[#0D1F3C] text-white shadow-xs">
-                <Ship className="size-4" />
+              <div className="relative z-10 grid size-7 shrink-0 place-items-center rounded-full bg-slate-950 dark:bg-white text-white dark:text-slate-950">
+                <Ship className="size-3.5" />
               </div>
-              {/* Dashed vertical line continuing down */}
-              <div className="absolute left-4 top-8 bottom-0 w-0 border-l-2 border-dashed border-slate-300" />
+              <div className="absolute left-3.5 top-7 bottom-0 w-0 border-l border-dashed border-slate-300 dark:border-white/20" />
 
-              <div className="text-[11px] text-slate-400 italic">
+              <div className="text-[11.5px] text-slate-500 dark:text-zinc-400">
                 {departedEvent
                   ? "Vessel en route per maritime schedule"
                   : "Transit corridor scheduled"}
               </div>
             </div>
 
-            {/* 4. NODE: TRANSSHIPMENT PORT */}
+            {/* 4. TRANSSHIPMENT PORT */}
             <div className="relative flex items-start gap-3.5 pb-6">
-              {/* Muted Anchor in Outline Circle */}
-              <div className="relative z-10 grid size-8 shrink-0 place-items-center rounded-full border border-slate-300 bg-white text-slate-400 shadow-2xs">
-                <Anchor className="size-4" />
+              <div className="relative z-10 grid size-7 shrink-0 place-items-center rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#151820] text-slate-400 dark:text-zinc-400">
+                <Anchor className="size-3.5" />
               </div>
-              {/* Dashed vertical line continuing down */}
-              <div className="absolute left-4 top-8 bottom-0 w-0 border-l-2 border-dashed border-slate-300" />
+              <div className="absolute left-3.5 top-7 bottom-0 w-0 border-l border-dashed border-slate-300 dark:border-white/20" />
 
-              <div className="pt-1 flex-1 min-w-0 space-y-3">
+              <div className="pt-0.5 flex-1 min-w-0 space-y-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[14px] font-bold text-slate-900">{transshipmentCity}</span>
+                  <span className="text-[13.5px] font-semibold text-slate-950 dark:text-zinc-100">
+                    {transshipmentCity}
+                  </span>
                   <span className="text-sm leading-none">{getCountryFlag(transCountry)}</span>
                 </div>
-
-                {/* Sub-event: Vessel Arrival */}
-                <div className="space-y-0.5 text-left">
-                  <div className="flex items-center justify-between gap-1 text-xs font-medium text-slate-700">
-                    <div className="flex items-center gap-1.5">
-                      <Play className="size-2.5 fill-slate-400 text-slate-400 shrink-0" />
-                      <span>Transshipment passage</span>
-                    </div>
-                    <ChevronDown className="size-3.5 text-slate-400" />
-                  </div>
-                  <p className="text-[11px] text-slate-400 pl-4">En route corridor</p>
-                </div>
+                <p className="text-[11px] text-slate-400 dark:text-zinc-500">
+                  Transshipment passage · En route corridor
+                </p>
               </div>
             </div>
 
-            {/* 5. NODE: DESTINATION PORT */}
+            {/* 5. DESTINATION PORT */}
             <div className="relative flex items-start gap-3.5 pb-2">
-              {/* Muted Anchor in Outline Circle */}
-              <div className="relative z-10 grid size-8 shrink-0 place-items-center rounded-full border border-slate-300 bg-white text-slate-400 shadow-2xs">
-                <Anchor className="size-4" />
+              <div className="relative z-10 grid size-7 shrink-0 place-items-center rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#151820] text-slate-400 dark:text-zinc-400">
+                <Anchor className="size-3.5" />
               </div>
 
-              <div className="pt-1 flex-1 min-w-0 space-y-3">
+              <div className="pt-0.5 flex-1 min-w-0 space-y-2.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[14px] font-bold text-slate-900">{destCity}</span>
+                  <span className="text-[13.5px] font-semibold text-slate-950 dark:text-zinc-100">
+                    {destCity}
+                  </span>
                   <span className="text-sm leading-none">{getCountryFlag(destCountry)}</span>
                 </div>
 
-                {/* Sub-event: Vessel Arrival */}
-                <div className="space-y-0.5 text-left">
-                  <div className="flex items-center justify-between gap-1 text-xs font-medium text-slate-700">
-                    <div className="flex items-center gap-1.5">
-                      {arrivalEvent ? (
-                        <Check className="size-3.5 stroke-[3] text-slate-900 shrink-0" />
-                      ) : (
-                        <Play className="size-2.5 fill-slate-400 text-slate-400 shrink-0" />
-                      )}
-                      <span>Vessel arrival</span>
-                    </div>
-                    <ChevronDown className="size-3.5 text-slate-400" />
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300">
+                    {arrivalEvent ? (
+                      <Check className="size-3.5 stroke-[2.5] text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <span className="size-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 shrink-0 ml-1" />
+                    )}
+                    <span>Vessel arrival</span>
                   </div>
-                  <p className="text-[11px] text-slate-400 pl-4">
+                  <p className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500 pl-5.5">
                     {arrivalEvent?.occurred_at || arrivalEvent?.event_date
                       ? new Date(
                           arrivalEvent.occurred_at || arrivalEvent.event_date,
@@ -925,13 +889,12 @@ export function ShipmentTrackingView({
                   </p>
                 </div>
 
-                {/* Sub-event: Container gate out at arrival port */}
-                <div className="space-y-0.5 text-left">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                    <Play className="size-2.5 fill-slate-400 text-slate-400 shrink-0" />
-                    <span>Container discharge & gate out</span>
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300">
+                    <span className="size-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 shrink-0 ml-1" />
+                    <span>Container discharge &amp; gate out</span>
                   </div>
-                  <p className="text-[11px] text-slate-400 pl-4">
+                  <p className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-500 pl-5.5">
                     {arrivalEvent ? "Discharge scheduled" : `${etaFormatted} (Pending arrival)`}
                   </p>
                 </div>
@@ -941,14 +904,14 @@ export function ShipmentTrackingView({
         </aside>
 
         {/* ================= RIGHT / MAIN CONTENT AREA ================= */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#F5F7FA]">
-          {/* MAP CANVAS WITH BACK BUTTON */}
+        <main className="flex-1 min-w-0 flex flex-col bg-white dark:bg-[#090B0E]">
+          {/* MAP CANVAS WITH FLOATING BACK BUTTON */}
           <div className="relative w-full">
             <Suspense
               fallback={
-                <div className="relative w-full h-[360px] sm:h-[420px] bg-slate-100 flex items-center justify-center">
-                  <div className="flex flex-col items-center gap-2 text-slate-400">
-                    <div className="size-6 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" />
+                <div className="relative w-full h-[300px] sm:h-[350px] md:h-[390px] bg-slate-100 dark:bg-[#0D1117] border-b border-slate-200/80 dark:border-white/10 flex items-center justify-center">
+                  <div className="flex flex-col items-center gap-2 text-slate-400 dark:text-zinc-400">
+                    <div className="size-5 rounded-full border-2 border-slate-300 dark:border-white/15 border-t-slate-900 dark:border-t-white animate-spin" />
                     <span className="text-xs font-medium">Loading live route map...</span>
                   </div>
                 </div>
@@ -972,7 +935,7 @@ export function ShipmentTrackingView({
               />
             </Suspense>
 
-            {/* Floating Pill: < Back to Movement Details */}
+            {/* Floating Back Button */}
             <div className="absolute top-4 left-4 z-20">
               <button
                 type="button"
@@ -983,127 +946,120 @@ export function ShipmentTrackingView({
                     if (window.history.length > 1) {
                       window.history.back();
                     } else {
-                      window.location.href = `/?selected=${encodeURIComponent(booking?.id || movementRef)}`;
+                      window.location.href = `/?selected=${encodeURIComponent((booking as { id?: string })?.id || movementRef)}`;
                     }
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-slate-200/90 px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-white hover:text-slate-900 transition-all active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/95 dark:bg-[#111318]/95 backdrop-blur-xs border border-slate-200/80 dark:border-white/15 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#161922] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
               >
-                <ChevronLeft className="size-3.5 stroke-[2.5]" />
+                <ChevronLeft className="size-3.5" />
                 <span>Back to Movement Details</span>
               </button>
             </div>
           </div>
 
           {/* SHIPMENT HEADER & CONTROLS */}
-          <div className="px-5 sm:px-8 pt-6 pb-2">
+          <div className="px-5 sm:px-8 pt-6 pb-0">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              {/* Star + Movement Reference Number */}
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleFavoriteToggle}
-                  className="text-slate-400 hover:text-amber-500 transition-colors cursor-pointer"
+                  className="text-slate-400 dark:text-zinc-500 hover:text-amber-500 dark:hover:text-amber-400 transition-colors cursor-pointer"
                   title="Bookmark shipment"
                   aria-label="Favorite"
                 >
                   <Star
                     className={cn(
-                      "size-6 stroke-[1.8] transition-all",
-                      isFavorited ? "fill-amber-400 text-amber-400" : "hover:scale-110",
+                      "size-5 stroke-[1.8] transition-colors",
+                      isFavorited && "fill-amber-400 text-amber-400",
                     )}
                   />
                 </button>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 font-sans">
+                <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-950 dark:text-zinc-100">
                   {movementRef}
                 </h1>
               </div>
 
-              {/* Action Buttons: Avatar, Share, Subscribe */}
-              <div className="flex items-center gap-2.5 sm:gap-3">
-                {/* Circular Avatar: NA (Nashmia Admin) */}
-                <div
-                  className="size-8 rounded-full bg-[#4F75E8] text-white flex items-center justify-center text-xs font-bold shadow-xs select-none"
-                  title="Operations Desk: Nashmia Admin"
-                >
-                  NA
-                </div>
-
-                {/* Share Button */}
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200/90 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-all shadow-2xs active:scale-95 cursor-pointer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white dark:bg-[#111318] border border-slate-200/80 dark:border-white/15 px-3.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
                 >
                   <Share2 className="size-3.5" />
                   <span>Share</span>
                 </button>
 
-                {/* Subscribe Button */}
                 <button
                   type="button"
                   onClick={handleSubscribe}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all shadow-2xs active:scale-95 cursor-pointer",
+                    "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium transition-colors cursor-pointer",
                     isSubscribed
-                      ? "bg-blue-50 border-[#009EE2] text-[#009EE2]"
-                      : "bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50 hover:text-slate-900",
+                      ? "bg-slate-950 dark:bg-white border-slate-950 dark:border-white text-white dark:text-slate-950"
+                      : "bg-white dark:bg-[#111318] border-slate-200/80 dark:border-white/15 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white",
                   )}
                 >
-                  <Bell className={cn("size-3.5", isSubscribed && "fill-[#009EE2]")} />
+                  <Bell className={cn("size-3.5", isSubscribed && "fill-current")} />
                   <span>{isSubscribed ? "Subscribed" : "Subscribe"}</span>
                 </button>
               </div>
             </div>
 
-            {/* Real Container & Tracking Integration Status */}
-            <div className="mt-3.5 flex flex-wrap items-center gap-2.5 text-xs">
-              <span className="rounded-full bg-slate-100 border border-slate-200/80 px-3 py-1 font-mono font-bold text-slate-800 flex items-center gap-1.5">
-                <Box className="size-3.5 text-slate-500" />
-                <span>Unit: {containerNumber}</span>
+            {/* Unboxed Inline Metadata */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-zinc-400">
+              <span className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-zinc-300">
+                <Box className="size-3.5 text-slate-400 dark:text-zinc-500" />
+                Unit:{" "}
+                <strong className="font-semibold text-slate-950 dark:text-zinc-100">
+                  {containerNumber}
+                </strong>
               </span>
+
               {primaryContainer?.seal_number && (
-                <span className="rounded-full bg-slate-100 border border-slate-200/80 px-3 py-1 font-mono font-medium text-slate-700">
-                  Seal: {primaryContainer.seal_number}
-                </span>
+                <>
+                  <span className="text-slate-300 dark:text-zinc-700">·</span>
+                  <span className="font-mono">
+                    Seal:{" "}
+                    <strong className="font-medium text-slate-800 dark:text-zinc-200">
+                      {primaryContainer.seal_number}
+                    </strong>
+                  </span>
+                </>
               )}
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border",
-                  providerConfig.hasCredentials
-                    ? "bg-blue-50 border-blue-200 text-blue-800"
-                    : "bg-slate-50 border-slate-200/90 text-slate-600",
-                )}
-              >
+
+              <span className="text-slate-300 dark:text-zinc-700">·</span>
+              <span className="inline-flex items-center gap-1.5">
                 <span
                   className={cn(
-                    "size-2 rounded-full",
-                    providerConfig.hasCredentials ? "bg-blue-500 animate-pulse" : "bg-amber-400",
+                    "size-1.5 rounded-full",
+                    providerConfig.hasCredentials ? "bg-emerald-500" : "bg-amber-400",
                   )}
                 />
                 <span>
                   {providerConfig.hasCredentials
-                    ? `Provider: ${providerConfig.providerName} (Live Active)`
-                    : "Tracking Integration: Database Milestones Connected (Carrier API credentials pending)"}
+                    ? `${providerConfig.providerName} Live`
+                    : "Database Milestones Connected"}
                 </span>
               </span>
             </div>
 
-            {/* TAB NAVIGATION */}
-            <div className="mt-6 flex items-center gap-8 border-b border-slate-200 text-sm font-semibold">
+            {/* Minimal Tab Navigation */}
+            <div className="mt-6 flex items-center gap-7 border-b border-slate-200/80 dark:border-white/10 text-[13px] font-medium">
               <button
                 type="button"
                 onClick={() => setActiveTab("info")}
                 className={cn(
                   "pb-3 relative transition-colors cursor-pointer",
                   activeTab === "info"
-                    ? "text-slate-900 font-bold"
-                    : "text-slate-500 hover:text-slate-700",
+                    ? "text-slate-950 dark:text-white font-semibold"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200",
                 )}
               >
                 Information
                 {activeTab === "info" && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#009EE2] rounded-full animate-in fade-in-50 duration-200" />
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-slate-950 dark:bg-white" />
                 )}
               </button>
 
@@ -1111,187 +1067,140 @@ export function ShipmentTrackingView({
                 type="button"
                 onClick={() => setActiveTab("documents")}
                 className={cn(
-                  "pb-3 relative transition-colors cursor-pointer",
+                  "pb-3 relative transition-colors cursor-pointer tabular-nums",
                   activeTab === "documents"
-                    ? "text-slate-900 font-bold"
-                    : "text-slate-500 hover:text-slate-700",
+                    ? "text-slate-950 dark:text-white font-semibold"
+                    : "text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200",
                 )}
               >
                 Transport documents ({movementDocuments.length})
                 {activeTab === "documents" && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#009EE2] rounded-full animate-in fade-in-50 duration-200" />
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-slate-950 dark:bg-white" />
                 )}
               </button>
             </div>
           </div>
 
-          {/* TAB 1: INFORMATION VIEW (Two-column layout matching reference) */}
+          {/* TAB 1: INFORMATION VIEW */}
           {activeTab === "info" && (
             <div className="p-5 sm:p-8 pt-6 space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* ================= LEFT MAIN CARD: TRANSPORTATION ================= */}
-                <div className="lg:col-span-8 bg-white rounded-[22px] border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-5">
+                {/* TRANSPORTATION CARD */}
+                <div className="lg:col-span-8 bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/80 dark:border-white/10 p-5 sm:p-6 space-y-5">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-base sm:text-lg font-bold text-slate-800">
+                    <h2 className="text-base font-semibold text-slate-950 dark:text-zinc-100">
                       Transportation
                     </h2>
                   </div>
 
-                  {/* Route Sub-bar: Ship Icon + Kettering, GB → Karachi, PK + Chevron */}
-                  <div
+                  {/* Route Sub-bar */}
+                  <button
+                    type="button"
                     onClick={() => setIsTransportCollapsed((prev) => !prev)}
-                    className="flex items-center justify-between p-3 px-4 rounded-xl bg-slate-50/80 border border-slate-150 cursor-pointer hover:bg-slate-100/60 transition-colors"
+                    className="w-full flex items-center justify-between p-3 px-4 rounded-xl bg-slate-50/70 dark:bg-[#151820] border border-slate-200/80 dark:border-white/10 cursor-pointer hover:bg-slate-100/60 dark:hover:bg-white/[0.05] transition-colors text-left"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="grid size-7 place-items-center rounded-lg bg-blue-50 text-[#009EE2] shrink-0">
-                        <Ship className="size-4" />
+                      <span className="grid size-7 place-items-center rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111318] text-slate-700 dark:text-zinc-200 shrink-0">
+                        <Ship className="size-3.5" />
                       </span>
-                      <span className="text-sm font-bold text-slate-800 truncate">
+                      <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
                         {originCity}, {originCountry} → {destCity}, {destCountry}
                       </span>
                     </div>
                     {isTransportCollapsed ? (
-                      <ChevronDown className="size-4 text-slate-500" />
+                      <ChevronDown className="size-4 text-slate-400 dark:text-zinc-500 shrink-0" />
                     ) : (
-                      <ChevronUp className="size-4 text-slate-500" />
+                      <ChevronUp className="size-4 text-slate-400 dark:text-zinc-500 shrink-0" />
                     )}
-                  </div>
+                  </button>
 
-                  {/* Two-Column Specification Key-Values */}
                   {!isTransportCollapsed && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-3.5 gap-x-8 text-[13px] pt-1">
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Container number</span>
-                        <span className="font-semibold text-slate-900 font-mono text-right">
-                          {containerNumber}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Master BL</span>
-                        <span className="font-semibold text-slate-900 font-mono text-right">
-                          {masterBL}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Booking number</span>
-                        <span className="font-semibold text-slate-900 font-mono text-right">
-                          {bookingNumber}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Container type</span>
-                        <span className="font-semibold text-slate-900 text-right">
-                          {containerType}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Carrier</span>
-                        <span className="font-semibold text-slate-900 text-right">{carrier}</span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Current vessel</span>
-                        <span className="font-semibold text-slate-900 text-right">
-                          {currentVessel}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Incoterms</span>
-                        <span className="font-semibold text-slate-900 text-right">{incoterms}</span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Shipping mode</span>
-                        <span className="font-semibold text-slate-900 text-right">
-                          {shippingMode}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">House BL</span>
-                        <span className="font-semibold text-slate-900 font-mono text-right">
-                          {houseBL}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Forwarder</span>
-                        <span className="font-semibold text-slate-900 text-right">
-                          {forwarderName}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Forwarder reference</span>
-                        <span className="font-semibold text-slate-900 font-mono text-right">
-                          {forwarderRef}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Gross weight</span>
-                        <span className="font-semibold text-slate-900 text-right">
-                          {grossWeight}
-                        </span>
-                      </div>
-
-                      <div className="flex justify-between items-baseline gap-2 py-0.5 border-b border-slate-50">
-                        <span className="text-slate-400 font-medium">Volume</span>
-                        <span className="font-semibold text-slate-900 text-right">{volume} m³</span>
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-2 gap-x-8 text-[13px]">
+                      {[
+                        { label: "Container number", value: containerNumber, mono: true },
+                        { label: "Master BL", value: masterBL, mono: true },
+                        { label: "Booking number", value: bookingNumber, mono: true },
+                        { label: "Container type", value: containerType },
+                        { label: "Carrier", value: carrier },
+                        { label: "Current vessel", value: currentVessel },
+                        { label: "Incoterms", value: incoterms },
+                        { label: "Shipping mode", value: shippingMode },
+                        { label: "House BL", value: houseBL, mono: true },
+                        { label: "Forwarder", value: forwarderName },
+                        { label: "Forwarder reference", value: forwarderRef, mono: true },
+                        { label: "Gross weight", value: grossWeight, mono: true },
+                        { label: "Volume", value: `${volume} m³`, mono: true },
+                      ].map((row) => (
+                        <div
+                          key={row.label}
+                          className="flex justify-between items-baseline gap-3 py-2 border-b border-slate-100 dark:border-white/[0.06]"
+                        >
+                          <span className="text-slate-400 dark:text-zinc-500">{row.label}</span>
+                          <span
+                            className={cn(
+                              "font-medium text-slate-950 dark:text-zinc-100 text-right tabular-nums",
+                              row.mono && "font-mono",
+                            )}
+                          >
+                            {row.value}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
 
-                {/* ================= RIGHT CARD: PRODUCT DETAILS ================= */}
-                <div className="lg:col-span-4 bg-white rounded-[22px] border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
-                  <div
+                {/* PRODUCT DETAILS CARD */}
+                <div className="lg:col-span-4 bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/80 dark:border-white/10 p-5 sm:p-6 space-y-4">
+                  <button
+                    type="button"
                     onClick={() => setIsProductCollapsed((prev) => !prev)}
-                    className="flex items-center justify-between cursor-pointer"
+                    className="w-full flex items-center justify-between cursor-pointer text-left"
                   >
-                    <h3 className="text-base font-bold text-slate-800">Product</h3>
+                    <h3 className="text-base font-semibold text-slate-950 dark:text-zinc-100">
+                      Product
+                    </h3>
                     {isProductCollapsed ? (
-                      <ChevronDown className="size-4 text-slate-400" />
+                      <ChevronDown className="size-4 text-slate-400 dark:text-zinc-500" />
                     ) : (
-                      <ChevronUp className="size-4 text-slate-400" />
+                      <ChevronUp className="size-4 text-slate-400 dark:text-zinc-500" />
                     )}
-                  </div>
+                  </button>
 
                   {!isProductCollapsed && (
-                    <div className="divide-y divide-slate-100 text-[13px] pt-1">
-                      {/* Metric 1: Gross Weight */}
+                    <div className="divide-y divide-slate-100 dark:divide-white/[0.06] text-[13px]">
                       <div className="pb-3.5 space-y-0.5">
-                        <span className="text-slate-400 text-xs font-medium block">
+                        <span className="text-slate-400 dark:text-zinc-500 text-xs block">
                           Gross Weight (kg)
                         </span>
-                        <span className="text-slate-900 font-bold text-[15px] block font-mono">
+                        <span className="text-slate-950 dark:text-zinc-100 font-semibold text-base block font-mono tabular-nums">
                           {grossWeightNum.toLocaleString()}
                         </span>
                       </div>
 
-                      {/* Metric 2: Volume */}
                       <div className="py-3.5 flex items-center justify-between">
-                        <span className="text-slate-400 text-xs font-medium">Volume (m3)</span>
-                        <span className="text-slate-900 font-bold font-mono">{volume}</span>
+                        <span className="text-slate-400 dark:text-zinc-500 text-xs">
+                          Volume (m³)
+                        </span>
+                        <span className="text-slate-950 dark:text-zinc-100 font-medium font-mono tabular-nums">
+                          {volume}
+                        </span>
                       </div>
 
-                      {/* Metric 3: Package Number */}
                       <div className="py-3.5 flex items-center justify-between">
-                        <span className="text-slate-400 text-xs font-medium">Package number</span>
-                        <span className="text-slate-900 font-bold font-mono">{packageNumber}</span>
+                        <span className="text-slate-400 dark:text-zinc-500 text-xs">
+                          Package number
+                        </span>
+                        <span className="text-slate-950 dark:text-zinc-100 font-medium font-mono tabular-nums">
+                          {packageNumber}
+                        </span>
                       </div>
 
-                      {/* Metric 4: Product Description */}
                       <div className="pt-3.5 space-y-1">
-                        <span className="text-slate-400 text-xs font-medium block">
+                        <span className="text-slate-400 dark:text-zinc-500 text-xs block">
                           Product description
                         </span>
-                        <p className="text-slate-800 font-semibold text-xs leading-relaxed uppercase">
+                        <p className="text-slate-800 dark:text-zinc-200 font-medium text-xs leading-relaxed uppercase">
                           {productDescription}
                         </p>
                       </div>
@@ -1305,27 +1214,26 @@ export function ShipmentTrackingView({
           {/* TAB 2: TRANSPORT DOCUMENTS VIEW */}
           {activeTab === "documents" && (
             <div className="p-5 sm:p-8 pt-6 space-y-4">
-              <div className="bg-white rounded-[22px] border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
+              <div className="bg-white dark:bg-[#111318] rounded-2xl border border-slate-200/80 dark:border-white/10 p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.08] pb-4">
                   <div>
-                    <h3 className="text-base font-bold text-slate-800">
-                      Verified Shipping & Customs Documents
+                    <h3 className="text-base font-semibold text-slate-950 dark:text-zinc-100">
+                      Shipping &amp; Customs Documents
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Carrier bill of lading, export declarations, and VGM certificates for movement
-                      #{movementRef}.
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                      Bills of lading, declarations, and VGM certificates for #{movementRef}.
                     </p>
                   </div>
                   {isLoadingDocuments && (
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                      <Loader2 className="size-3.5 animate-spin text-[#009EE2]" />
+                    <div className="flex items-center gap-1.5 text-xs text-slate-400 dark:text-zinc-400">
+                      <Loader2 className="size-3.5 animate-spin" />
                       <span>Checking documents...</span>
                     </div>
                   )}
                 </div>
 
                 {movementDocuments.length > 0 ? (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                     {movementDocuments.map((doc) => {
                       const ext = (doc.extension || "pdf").toUpperCase();
                       const typeTag =
@@ -1346,27 +1254,27 @@ export function ShipmentTrackingView({
                           className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="grid size-10 place-items-center rounded-xl bg-blue-50 text-[#009EE2] shrink-0 font-bold text-xs uppercase">
+                            <div className="grid size-10 place-items-center rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#151820] text-slate-700 dark:text-zinc-200 shrink-0 font-semibold text-[11px] uppercase">
                               {typeTag.slice(0, 3)}
                             </div>
                             <div className="min-w-0">
-                              <h4 className="text-[13.5px] font-bold text-slate-900 truncate">
+                              <h4 className="text-[13.5px] font-semibold text-slate-950 dark:text-zinc-100 truncate">
                                 {doc.name}
                               </h4>
-                              <p className="text-xs text-slate-500 font-mono truncate">
-                                {sizeText} · {dateText} · {forwarderText}
+                              <p className="text-xs text-slate-500 dark:text-zinc-400 font-mono tabular-nums truncate">
+                                {sizeText} · {dateText} · {forwarderText} ·{" "}
+                                <span className="text-emerald-600 dark:text-emerald-400 font-sans font-medium">
+                                  {statusText}
+                                </span>
                               </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                              {statusText}
-                            </span>
                             <button
                               type="button"
                               onClick={() => handleViewDoc(doc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:text-[#009EE2] hover:bg-slate-50 transition-colors cursor-pointer"
-                              title="Open document directly in new browser tab"
+                              className="inline-flex h-8.5 items-center gap-1.5 px-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#151820] text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                              title="Open document in new tab"
                             >
                               <Eye className="size-3.5" />
                               <span>View</span>
@@ -1374,8 +1282,8 @@ export function ShipmentTrackingView({
                             <button
                               type="button"
                               onClick={() => handleDownloadDoc(doc)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                              title="Download document file"
+                              className="inline-flex h-8.5 items-center gap-1.5 px-3 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#151820] text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                              title="Download document"
                             >
                               <Download className="size-3.5" />
                               <span>Download</span>
@@ -1386,17 +1294,17 @@ export function ShipmentTrackingView({
                     })}
                   </div>
                 ) : (
-                  <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
-                    <div className="size-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
-                      <FileText className="size-6 text-slate-400" />
+                  <div className="py-12 flex flex-col items-center justify-center text-center space-y-2.5">
+                    <div className="size-11 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#151820] flex items-center justify-center text-slate-400 dark:text-zinc-500">
+                      <FileText className="size-5" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-slate-800">
-                        No verified documents attached yet
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-zinc-200">
+                        No documents attached yet
                       </h4>
-                      <p className="text-xs text-slate-500 max-w-sm mt-1">
-                        Carrier bills of lading, cut-off notices, and clearance invoices received
-                        for movement #{movementRef} will appear here automatically once processed.
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mt-1">
+                        Bills of lading, cut-off notices, and clearance invoices for movement #
+                        {movementRef} will appear here automatically.
                       </p>
                     </div>
                   </div>

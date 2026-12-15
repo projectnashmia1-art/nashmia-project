@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, type ChangeEvent } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
@@ -52,14 +52,15 @@ import {
   buildTrackingCompositeKey,
 } from "@/lib/multi-forwarder-service";
 import type { ForwarderQuoteRequestRecord } from "@/types/requests";
+import { useVerticalSwipeGesture } from "@/hooks/use-vertical-swipe-gesture";
 
 const AVATAR_BG_COLORS = [
   "from-amber-400 to-orange-500",
   "from-blue-500 to-indigo-600",
-  "from-emerald-400 to-teal-600",
+  "from-slate-800 to-slate-950",
   "from-purple-400 to-pink-500",
   "from-rose-400 to-red-500",
-  "from-cyan-400 to-blue-500",
+  "from-slate-700 to-slate-900",
 ];
 
 function getInitials(name?: string) {
@@ -559,6 +560,31 @@ export function BookingEmailPreviewModal({
         console.warn("[BookingEmailPreviewModal] Notice creating forwarder record:", fwdRecErr);
       }
 
+      if (bRecord) {
+        queryClient.setQueriesData<FullBookingRecord[]>(
+          { queryKey: ["dashboard-bookings"] },
+          (old) => {
+            if (!old) return [bRecord!];
+            const exists = old.some(
+              (b) =>
+                b.id === bRecord!.id ||
+                b.movement_number === bRecord!.movement_number ||
+                b.booking_reference === bRecord!.booking_reference,
+            );
+            if (exists) {
+              return old.map((b) =>
+                b.id === bRecord!.id ||
+                b.movement_number === bRecord!.movement_number ||
+                b.booking_reference === bRecord!.booking_reference
+                  ? { ...b, ...bRecord }
+                  : b,
+              );
+            }
+            return [bRecord!, ...old];
+          },
+        );
+      }
+
       queryClient.invalidateQueries({ queryKey: EMAILS_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-bookings"] });
@@ -570,9 +596,36 @@ export function BookingEmailPreviewModal({
 
       if (typeof window !== "undefined") {
         window.dispatchEvent(
+          new CustomEvent("nashmia_booking_created", {
+            detail: {
+              booking: bRecord,
+              id: bRecord?.id,
+              movementNumber: reference,
+              bookingReference: reference,
+              reference,
+              status: bRecord?.status || "Booking Requested",
+              rateMode,
+            },
+          }),
+        );
+        window.dispatchEvent(
+          new CustomEvent("nashmia_movement_created", {
+            detail: {
+              booking: bRecord,
+              id: bRecord?.id,
+              movementNumber: reference,
+              bookingReference: reference,
+              reference,
+              status: bRecord?.status || "Booking Requested",
+              rateMode,
+            },
+          }),
+        );
+        window.dispatchEvent(
           new CustomEvent("nashmia_bookings_updated", {
             detail: {
               updated: true,
+              booking: bRecord,
               id: bRecord?.id,
               movementNumber: reference,
               bookingReference: reference,
@@ -583,6 +636,7 @@ export function BookingEmailPreviewModal({
           new CustomEvent("supabase_realtime_bookings_change", {
             detail: {
               updated: true,
+              booking: bRecord,
               id: bRecord?.id,
               movementNumber: reference,
               bookingReference: reference,
@@ -618,10 +672,12 @@ export function BookingEmailPreviewModal({
     if (bRecord) {
       onSuccess({
         success: true,
+        booking: bRecord,
         bookingId: bRecord.id,
         reference: bRecord.booking_reference || reference,
         movementNumber: bRecord.movement_number || reference,
         toEmail: recipients.map((r) => r.email).join(", "),
+        status: bRecord.status || "Booking Requested",
         gmailStatus: "sent",
         forwardersCount: processItems.length,
       });
@@ -651,6 +707,41 @@ export function BookingEmailPreviewModal({
     return () => window.removeEventListener("keydown", handleEscape);
   }, [isOpen, isProcessModalOpen, onClose]);
 
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const handleDragProgress = useCallback((progress: number) => {
+    const el = backdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
+  const { setElementRef, setHandleRef } = useVerticalSwipeGesture<HTMLDivElement>({
+    onDismiss: onClose,
+    enabled: isMobileViewport && isOpen && !isMaximized && !isProcessModalOpen,
+    onDragProgress: handleDragProgress,
+  });
+
   if (!isOpen) return null;
   if (typeof document === "undefined") return null;
 
@@ -658,47 +749,53 @@ export function BookingEmailPreviewModal({
     <>
       {/* Dark Overlay Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 transition-opacity animate-in fade-in duration-200"
+        ref={backdropRef}
+        className="fixed inset-0 bg-black/50 dark:bg-black/75 z-50 animate-modal-backdrop"
         onClick={onClose}
       />
 
-      {/* Centered Sleek Modal Card Matching Compose Email Exactly */}
+      {/* Centered Minimal Compose Email Modal */}
       <div
+        ref={setElementRef}
         className={cn(
-          "fixed z-50 bg-white shadow-2xl transition-all flex flex-col justify-between overflow-hidden text-slate-900 outline-none",
+          "fixed z-50 bg-white dark:bg-[#111318] shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-shadow flex flex-col justify-between overflow-hidden overscroll-y-contain text-slate-950 dark:text-zinc-100 outline-none",
           isMaximized
-            ? "inset-2 sm:inset-4 w-auto h-auto rounded-[20px] p-5 sm:p-6 border border-slate-200/80"
-            : "inset-x-0 bottom-0 top-auto translate-x-0 translate-y-0 w-full max-h-[92vh] rounded-t-[28px] rounded-b-none border-t border-x-0 border-b-0 border-slate-200/90 p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-in slide-in-from-bottom duration-240 ease-[cubic-bezier(0.16,1,0.3,1)] sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-[660px] sm:max-h-[92vh] sm:min-h-[580px] sm:rounded-[28px] sm:border sm:border-slate-200/80 sm:p-6 sm:slide-in-from-bottom-0 sm:zoom-in-95 sm:duration-150",
+            ? "inset-2 sm:inset-4 w-auto h-auto rounded-2xl p-5 sm:p-6 border border-slate-200/90 dark:border-white/10"
+            : "inset-x-0 bottom-0 top-auto translate-x-0 translate-y-0 w-full max-h-[92dvh] rounded-t-[28px] rounded-b-none border-t border-x-0 border-b-0 border-slate-200/90 dark:border-white/10 px-5 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-sheet-mobile sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-[660px] sm:max-h-[92vh] sm:min-h-[580px] sm:rounded-2xl sm:border sm:border-slate-200/90 dark:sm:border-white/10 sm:p-6 sm:animate-modal-desktop",
         )}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Tactile Drag Handle */}
         {!isMaximized && (
           <div
+            ref={setHandleRef}
             data-swipe-handle="true"
-            className="mx-auto -mt-2 mb-2 flex h-6 w-full max-w-[140px] cursor-grab touch-none items-center justify-center sm:hidden select-none shrink-0"
+            className="group mx-auto mb-1 flex h-8 w-full cursor-grab touch-none items-center justify-center pt-1.5 pb-1 sm:hidden active:cursor-grabbing select-none shrink-0"
             aria-label="Drag down to dismiss"
           >
-            <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+            <div className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-zinc-600 transition-[width,background-color] duration-150 group-hover:bg-slate-400 group-active:w-14" />
           </div>
         )}
 
         {/* 1. Header: Mail Icon + "Compose email" + Action Controls */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <div className="size-8 rounded-full bg-slate-100 grid place-items-center text-slate-700">
+        <div
+          data-sheet-header="true"
+          className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-white/[0.06]"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="size-8 rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 grid place-items-center text-white dark:text-zinc-100">
               <Mail className="size-4" />
             </div>
-            <span className="font-bold text-[15px] text-slate-900 tracking-tight">
+            <span className="font-bold text-[15px] text-slate-950 dark:text-zinc-100 tracking-tight">
               Compose email
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 text-slate-400">
+          <div className="flex items-center gap-1.5 text-slate-400 dark:text-zinc-500">
             <button
               type="button"
               onClick={onClose}
-              className="p-1 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
+              className="p-1 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-md transition-colors cursor-pointer"
               title="Minimize"
             >
               <Minus className="size-4" />
@@ -706,7 +803,7 @@ export function BookingEmailPreviewModal({
             <button
               type="button"
               onClick={() => setIsMaximized(!isMaximized)}
-              className="p-1 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
+              className="p-1 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-md transition-colors cursor-pointer"
               title={isMaximized ? "Restore" : "Maximize"}
             >
               {isMaximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
@@ -714,7 +811,7 @@ export function BookingEmailPreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"
+              className="p-1 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-md transition-colors cursor-pointer"
               title="Close"
             >
               <X className="size-4" />
@@ -723,47 +820,55 @@ export function BookingEmailPreviewModal({
         </div>
 
         {/* 2. From Section: Sender Avatar + Verified Blue Checkmark Pill + Sender Name & Email */}
-        <div className="flex items-center justify-between py-2.5 border-b border-slate-100">
+        <div className="flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-white/[0.06]">
           <div className="flex items-center gap-3">
-            <span className="text-slate-400 text-xs font-normal w-10 shrink-0">From</span>
+            <span className="text-slate-400 dark:text-zinc-500 text-xs font-normal w-10 shrink-0">
+              From
+            </span>
             <div className="flex items-center gap-2.5">
               {gmailAvatar ? (
                 <img
                   src={gmailAvatar}
                   alt={senderDisplayName}
-                  className="size-7 rounded-full object-cover border border-slate-200"
+                  className="size-7 rounded-full object-cover border border-slate-200 dark:border-white/10"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <div className="size-7 rounded-full bg-[#0FA3B1] text-white text-[11px] font-bold grid place-items-center shrink-0">
+                <div className="size-7 rounded-full bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100 text-[11px] font-bold grid place-items-center shrink-0">
                   {senderInitials}
                 </div>
               )}
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[13px] font-bold text-slate-900">{senderDisplayName}</span>
+                <span className="text-[13px] font-bold text-slate-950 dark:text-zinc-100">
+                  {senderDisplayName}
+                </span>
                 <span
-                  className="inline-grid place-items-center size-3.5 rounded-full bg-[#0084FF] text-white shrink-0"
+                  className="inline-grid place-items-center size-3.5 rounded-full bg-slate-950 dark:bg-white text-white dark:text-slate-950 shrink-0"
                   title="Verified Sender"
                 >
                   <Check className="size-2.5 stroke-[3]" />
                 </span>
-                <span className="text-[12px] text-slate-400 font-normal">({fromEmail})</span>
+                <span className="text-[12px] text-slate-500 dark:text-zinc-400 font-normal">
+                  ({fromEmail})
+                </span>
               </div>
             </div>
           </div>
-          <ChevronDown className="size-4 text-slate-400" />
+          <ChevronDown className="size-4 text-slate-400 dark:text-zinc-500" />
         </div>
 
         {/* 3. To Section: Interactive Recipient Chips + Add Button + CC/BCC Toggle */}
-        <div className="flex items-start justify-between py-2.5 border-b border-slate-100 gap-2 min-h-[44px]">
+        <div className="flex items-start justify-between py-2.5 border-b border-slate-100 dark:border-white/[0.06] gap-2 min-h-[44px]">
           <div className="flex items-center gap-3 flex-wrap flex-1">
-            <span className="text-slate-400 text-xs font-normal w-10 shrink-0 pt-0.5">To</span>
+            <span className="text-slate-400 dark:text-zinc-500 text-xs font-normal w-10 shrink-0 pt-0.5">
+              To
+            </span>
 
             {/* Recipient Chips */}
             {recipients.map((rec) => (
               <div
                 key={rec.id}
-                className="inline-flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/80 rounded-full pl-1 pr-2 py-0.5 text-xs transition-colors border border-slate-200/50"
+                className="inline-flex items-center gap-1.5 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.08] rounded-full pl-1 pr-2 py-0.5 text-xs transition-colors border border-slate-200 dark:border-white/10"
               >
                 <div
                   className={cn(
@@ -773,13 +878,13 @@ export function BookingEmailPreviewModal({
                 >
                   {getInitials(rec.name)}
                 </div>
-                <span className="font-semibold text-slate-800 text-[11.5px] max-w-[140px] truncate">
+                <span className="font-semibold text-slate-900 dark:text-zinc-100 text-[11.5px] max-w-[140px] truncate">
                   {rec.name}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleRemoveRecipient(rec.id)}
-                  className="text-slate-400 hover:text-slate-700 rounded-full p-0.5 transition-colors"
+                  className="text-slate-400 dark:text-zinc-500 hover:text-slate-950 dark:hover:text-white rounded-full p-0.5 transition-colors cursor-pointer"
                 >
                   <X className="size-3" />
                 </button>
@@ -803,14 +908,14 @@ export function BookingEmailPreviewModal({
                     }
                   }}
                   placeholder="Type name or email..."
-                  className="text-[12px] bg-white border border-[#0FA3B1] rounded-full px-2.5 py-0.5 focus:outline-none w-48"
+                  className="text-[12px] bg-white dark:bg-[#161922] text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 border border-slate-950 dark:border-white/30 rounded-full px-2.5 py-0.5 focus:outline-none w-48"
                 />
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setIsAddingRecipient(true)}
-                className="inline-flex items-center gap-1 text-[11.5px] text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-200 rounded-full px-2 py-0.5 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11.5px] text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.08] border border-dashed border-slate-300 dark:border-white/20 rounded-full px-2.5 py-0.5 transition-colors cursor-pointer"
               >
                 <Plus className="size-3" />
                 <span>Add</span>
@@ -822,7 +927,7 @@ export function BookingEmailPreviewModal({
           <button
             type="button"
             onClick={() => setShowCcBcc(!showCcBcc)}
-            className="text-[12px] text-slate-400 hover:text-slate-600 font-medium cursor-pointer ml-auto shrink-0 select-none pt-0.5"
+            className="text-[12px] text-slate-500 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100 font-medium cursor-pointer ml-auto shrink-0 select-none pt-0.5"
           >
             {showCcBcc ? "Hide CC / BCC" : "Add CC / BCC"}
           </button>
@@ -830,25 +935,29 @@ export function BookingEmailPreviewModal({
 
         {/* Optional CC & BCC Fields */}
         {showCcBcc && (
-          <div className="space-y-2 py-1.5 text-xs animate-in fade-in duration-150 border-b border-slate-100">
+          <div className="space-y-2 py-2 text-xs animate-in fade-in duration-150 border-b border-slate-100 dark:border-white/[0.06]">
             <div className="flex items-center gap-3">
-              <span className="text-slate-400 font-normal w-10 shrink-0">CC</span>
+              <span className="text-slate-400 dark:text-zinc-500 font-normal w-10 shrink-0">
+                CC
+              </span>
               <input
                 type="text"
                 value={cc}
                 onChange={(e) => setCc(e.target.value)}
                 placeholder="CC recipients (comma separated)"
-                className="flex-1 text-[12px] text-slate-800 bg-slate-50/50 border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-slate-400"
+                className="flex-1 text-[12px] text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-slate-950 dark:focus:border-white/30"
               />
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-slate-400 font-normal w-10 shrink-0">BCC</span>
+              <span className="text-slate-400 dark:text-zinc-500 font-normal w-10 shrink-0">
+                BCC
+              </span>
               <input
                 type="text"
                 value={bcc}
                 onChange={(e) => setBcc(e.target.value)}
                 placeholder="BCC recipients (comma separated)"
-                className="flex-1 text-[12px] text-slate-800 bg-slate-50/50 border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:border-slate-400"
+                className="flex-1 text-[12px] text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 bg-white dark:bg-[#161922] border border-slate-200 dark:border-white/10 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-slate-950 dark:focus:border-white/30"
               />
             </div>
           </div>
@@ -862,7 +971,7 @@ export function BookingEmailPreviewModal({
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Booking Request Subject"
-            className="w-full text-[16.5px] font-bold text-slate-950 placeholder:text-slate-400 focus:outline-none bg-transparent tracking-tight py-0.5 leading-snug"
+            className="w-full text-[16.5px] font-bold text-slate-950 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none bg-transparent tracking-tight py-0.5 leading-snug"
           />
 
           {/* Email Body - Clean Reading Typography */}
@@ -871,17 +980,19 @@ export function BookingEmailPreviewModal({
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Write your email message..."
-            className="w-full text-[13.5px] text-slate-700 leading-relaxed placeholder:text-slate-400 focus:outline-none resize-none bg-transparent py-1.5 min-h-[140px]"
+            className="w-full text-[13.5px] text-slate-700 dark:text-zinc-300 leading-relaxed placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none resize-none bg-transparent py-1.5 min-h-[140px]"
           />
         </div>
 
         {/* 5. Attachment Section: Header + 3 File Cards (Word, Excel, PDF) */}
-        <div className="pt-3 border-t border-slate-100">
+        <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06]">
           <div className="flex items-center gap-2 pb-2.5">
-            <span className="font-bold text-[12.5px] text-slate-900">Attachment</span>
-            <span className="text-[11px] text-slate-500 flex items-center gap-1">
+            <span className="font-bold text-[12.5px] text-slate-950 dark:text-zinc-100">
+              Attachment
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1">
               Verified Documents
-              <span className="inline-grid place-items-center size-3.5 rounded-full bg-[#10B981] text-white">
+              <span className="inline-grid place-items-center size-3.5 rounded-full bg-slate-950 dark:bg-white text-white dark:text-slate-950">
                 <Check className="size-2.5 stroke-[3]" />
               </span>
             </span>
@@ -893,32 +1004,32 @@ export function BookingEmailPreviewModal({
               return (
                 <div
                   key={att.id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-100/70 transition-colors shadow-2xs group"
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {att.type === "pptx" ? (
-                      <div className="size-7 rounded-lg bg-[#D24726] text-white text-[11px] font-bold grid place-items-center shrink-0 shadow-2xs">
+                      <div className="size-7 rounded-lg bg-[#D24726] text-white text-[11px] font-bold grid place-items-center shrink-0">
                         P
                       </div>
                     ) : att.type === "docx" ? (
-                      <div className="size-7 rounded-lg bg-[#2B579A] text-white text-[11px] font-bold grid place-items-center shrink-0 shadow-2xs">
+                      <div className="size-7 rounded-lg bg-[#2B579A] text-white text-[11px] font-bold grid place-items-center shrink-0">
                         W
                       </div>
                     ) : att.type === "xlsx" ? (
-                      <div className="size-7 rounded-lg bg-[#217346] text-white text-[11px] font-bold grid place-items-center shrink-0 shadow-2xs">
+                      <div className="size-7 rounded-lg bg-[#217346] text-white text-[11px] font-bold grid place-items-center shrink-0">
                         X
                       </div>
                     ) : (
-                      <div className="size-7 rounded-lg bg-[#E53935] text-white text-[10px] font-bold grid place-items-center shrink-0 shadow-2xs">
-                        <FileText className="size-3.5 text-white" />
+                      <div className="size-7 rounded-lg bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100 text-[10px] font-bold grid place-items-center shrink-0">
+                        <FileText className="size-3.5 text-white dark:text-zinc-100" />
                       </div>
                     )}
 
                     <div className="min-w-0">
-                      <div className="text-[12px] font-semibold text-slate-900 truncate leading-tight">
+                      <div className="text-[12px] font-semibold text-slate-950 dark:text-zinc-100 truncate leading-tight">
                         {att.name}
                       </div>
-                      <div className="text-[10.5px] text-slate-400 leading-tight mt-0.5">
+                      <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 leading-tight mt-0.5 tabular-nums">
                         {att.size}
                       </div>
                     </div>
@@ -927,7 +1038,7 @@ export function BookingEmailPreviewModal({
                   <button
                     type="button"
                     onClick={() => handleRemoveAttachment(att.id)}
-                    className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-700 transition-opacity p-1 cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 text-slate-400 dark:text-zinc-500 hover:text-slate-950 dark:hover:text-white transition-opacity p-1 cursor-pointer"
                     title="Remove file"
                   >
                     <X className="size-3" />
@@ -950,7 +1061,7 @@ export function BookingEmailPreviewModal({
         {/* 6. Bottom Action Footer Bar */}
         <div className="flex items-center justify-between pt-4 mt-2">
           {/* Left Action Icons: More, Attach/Link, Folder/Draft, Trash */}
-          <div className="flex items-center gap-3 text-slate-400">
+          <div className="flex items-center gap-3 text-slate-400 dark:text-zinc-500">
             <button
               type="button"
               onClick={() => {
@@ -961,7 +1072,7 @@ export function BookingEmailPreviewModal({
                 );
                 showPillToast.success("Email inquiry optimized with AI.", "AI Polish");
               }}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-zinc-200 transition-colors p-1 cursor-pointer"
               title="AI Polish"
             >
               <MoreHorizontal className="size-4.5 stroke-[1.8]" />
@@ -970,7 +1081,7 @@ export function BookingEmailPreviewModal({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-zinc-200 transition-colors p-1 cursor-pointer"
               title="Attach File"
             >
               <Link2 className="size-4.5 stroke-[1.8]" />
@@ -985,7 +1096,7 @@ export function BookingEmailPreviewModal({
                 });
                 onClose();
               }}
-              className="hover:text-slate-700 transition-colors p-1 cursor-pointer"
+              className="hover:text-slate-700 dark:hover:text-zinc-200 transition-colors p-1 cursor-pointer"
               title="Save as Draft"
             >
               <Folder className="size-4.5 stroke-[1.8]" />
@@ -999,7 +1110,7 @@ export function BookingEmailPreviewModal({
                 setRecipients([]);
                 showPillToast.info("Cleared email fields.", "Cleared");
               }}
-              className="hover:text-rose-500 transition-colors p-1 cursor-pointer"
+              className="hover:text-rose-500 dark:hover:text-rose-400 transition-colors p-1 cursor-pointer"
               title="Discard / Clear"
             >
               <Trash2 className="size-4.5 stroke-[1.8]" />
@@ -1012,30 +1123,30 @@ export function BookingEmailPreviewModal({
             <button
               type="button"
               onClick={() => setIsScheduleOpen(!isScheduleOpen)}
-              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+              className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-zinc-300 text-xs font-semibold px-3.5 py-2 flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Calendar className="size-3.5 text-slate-500 stroke-[1.8]" />
+              <Calendar className="size-3.5 text-slate-500 dark:text-zinc-400 stroke-[1.8]" />
               <span>Schedule</span>
             </button>
 
             {/* Schedule Dropdown Popup */}
             {isScheduleOpen && (
-              <div className="absolute bottom-full right-24 mb-2 w-64 bg-white border border-slate-200 rounded-xl p-3 shadow-xl z-30 space-y-2 text-xs animate-in fade-in">
-                <div className="font-semibold text-slate-900 flex items-center gap-1">
-                  <Clock className="size-3.5 text-[#0FA3B1]" />
+              <div className="absolute bottom-full right-24 mb-2 w-64 bg-white dark:bg-[#14171F] border border-slate-200 dark:border-white/12 rounded-xl p-3 shadow-xl dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] z-30 space-y-2 text-xs animate-in fade-in">
+                <div className="font-semibold text-slate-950 dark:text-zinc-100 flex items-center gap-1">
+                  <Clock className="size-3.5 text-slate-950 dark:text-zinc-100" />
                   Schedule Dispatch
                 </div>
                 <input
                   type="datetime-local"
                   value={scheduleDate}
                   onChange={(e) => setScheduleDate(e.target.value)}
-                  className="w-full text-xs border border-slate-200 rounded-lg p-1.5 focus:outline-none"
+                  className="w-full text-xs bg-white dark:bg-[#161922] text-slate-950 dark:text-zinc-100 border border-slate-200 dark:border-white/10 rounded-lg p-1.5 focus:outline-none focus:border-slate-950 dark:focus:border-white/30"
                 />
                 <div className="flex justify-end gap-1.5 pt-1">
                   <button
                     type="button"
                     onClick={() => setIsScheduleOpen(false)}
-                    className="px-2 py-1 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                    className="px-2 py-1 text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-lg cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1049,7 +1160,7 @@ export function BookingEmailPreviewModal({
                       );
                       void handleSend();
                     }}
-                    className="px-2.5 py-1 bg-[#0FA3B1] text-white font-bold rounded-lg cursor-pointer hover:bg-[#0D919E]"
+                    className="px-2.5 py-1 bg-slate-950 dark:bg-white text-white dark:text-slate-950 font-bold rounded-lg cursor-pointer hover:bg-slate-800 dark:hover:bg-zinc-200"
                   >
                     Set Schedule
                   </button>
@@ -1063,7 +1174,7 @@ export function BookingEmailPreviewModal({
               onClick={handleSend}
               disabled={isProcessModalOpen}
               className={cn(
-                "bg-[#0F172A] hover:bg-black text-white text-xs font-bold px-4.5 py-2 rounded-xl flex items-center gap-2 cursor-pointer shadow-sm active:scale-95 transition-all",
+                "bg-slate-950 dark:bg-white hover:bg-slate-800 dark:hover:bg-zinc-200 text-white dark:text-slate-950 text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-2 cursor-pointer shadow-xs active:scale-[0.99] transition-all",
                 isProcessModalOpen && "opacity-80 cursor-wait",
               )}
             >
@@ -1075,7 +1186,7 @@ export function BookingEmailPreviewModal({
               ) : (
                 <>
                   <span>Send & Create</span>
-                  <Send className="size-3.5 text-white stroke-[2.2]" />
+                  <Send className="size-3.5 stroke-[2.2]" />
                 </>
               )}
             </button>

@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { CheckCircle2, Mail, Send, Sparkles, X } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Mail, Send, X } from "lucide-react";
 import { ForwarderAccount } from "@/lib/forwarders-data";
 import { toast } from "sonner";
 import { useSwipeToDismiss } from "@/hooks/use-swipe-to-dismiss";
@@ -17,21 +17,40 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
   );
   const [message, setMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false,
+  );
 
   useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(typeof window !== "undefined" ? window.innerWidth < 640 : false);
-    };
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
   }, []);
 
-  const { elementRef, handleRef } = useSwipeToDismiss<HTMLDivElement>({
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const handleDragProgress = useCallback((progress: number) => {
+    const el = backdropRef.current;
+    if (!el) return;
+    if (progress <= 0) {
+      el.style.transition = "opacity 220ms ease-out";
+      el.style.opacity = "";
+    } else if (progress >= 1) {
+      el.style.transition = "opacity 180ms ease-out";
+      el.style.opacity = "0";
+    } else {
+      el.style.transition = "none";
+      el.style.opacity = String(Math.max(0.08, 1 - progress * 0.92));
+    }
+  }, []);
+
+  const { setElementRef, setHandleRef } = useSwipeToDismiss<HTMLDivElement>({
     direction: "down",
     onDismiss: () => onOpenChange(false),
     enabled: isMobile && open,
+    onDragProgress: handleDragProgress,
   });
 
   useEffect(() => {
@@ -77,7 +96,7 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onOpenChange(false);
@@ -85,36 +104,45 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
       }}
     >
       <div
-        ref={elementRef}
+        ref={backdropRef}
+        className="fixed inset-0 bg-slate-950/50 dark:bg-black/75 animate-modal-backdrop"
+        aria-hidden="true"
+      />
+      <div
+        ref={setElementRef}
+        onClick={(e) => e.stopPropagation()}
         className={cn(
-          "glass-card-strong relative flex w-full max-w-xl flex-col bg-white text-slate-900 shadow-2xl transition-all overflow-hidden outline-none",
+          "relative z-10 flex w-full max-w-xl flex-col bg-white dark:bg-[#111318] text-slate-950 dark:text-zinc-100 shadow-[0_24px_60px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-shadow overflow-hidden overscroll-y-contain outline-none",
           // Mobile: Bottom sheet
-          "max-h-[92vh] rounded-t-[28px] rounded-b-none border-t sm:border border-white/90 p-0 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-in slide-in-from-bottom duration-240 ease-[cubic-bezier(0.16,1,0.3,1)]",
+          "max-h-[92dvh] rounded-t-[28px] rounded-b-none border-t border-slate-200/90 dark:border-white/10 p-0 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-sheet-mobile",
           // Desktop: Centered dialog
-          "sm:rounded-[28px] sm:max-h-[92vh] sm:slide-in-from-bottom-0 sm:zoom-in-95 sm:duration-150",
+          "sm:border sm:rounded-2xl sm:max-h-[92vh] sm:pb-0 sm:animate-modal-card",
         )}
       >
         {/* Mobile Drag Handle */}
         <div
-          ref={handleRef}
+          ref={setHandleRef}
           data-swipe-handle="true"
-          className="group mx-auto pt-2.5 pb-1 flex h-7 w-full max-w-[180px] cursor-grab touch-none items-center justify-center sm:hidden active:cursor-grabbing select-none"
+          className="group mx-auto pt-2 pb-1 flex h-8 w-full cursor-grab touch-none items-center justify-center sm:hidden active:cursor-grabbing select-none bg-white dark:bg-[#111318] shrink-0"
           aria-label="Drag down to dismiss"
         >
-          <div className="h-1.5 w-12 rounded-full bg-slate-300 transition-all duration-150 group-hover:bg-slate-400 group-active:scale-x-110 group-active:bg-slate-500" />
+          <div className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-zinc-600 transition-[width,background-color] duration-150 group-hover:bg-slate-400 dark:group-hover:bg-zinc-500 group-active:w-14 group-active:bg-slate-500 dark:group-active:bg-zinc-400" />
         </div>
 
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-slate-100/90 px-6 py-4.5 bg-[#F8FAFC]/90 shrink-0">
+        <div
+          data-sheet-header="true"
+          className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 px-6 py-4 bg-white dark:bg-[#111318] shrink-0"
+        >
           <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-2xl bg-[#6A80A9]/10 text-[#6A80A9] font-bold shadow-2xs">
+            <span className="grid size-10 place-items-center rounded-xl bg-slate-950 dark:bg-white/10 dark:border dark:border-white/15 text-white dark:text-zinc-100">
               <Mail className="size-5" />
             </span>
             <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+              <h2 className="text-base sm:text-lg font-bold text-slate-950 dark:text-zinc-100 tracking-tight">
                 Send Operational Test Email
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
                 Verify booking agent deliverability and communication workflow.
               </p>
             </div>
@@ -122,7 +150,7 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="grid size-8 place-items-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-800 transition-colors cursor-pointer"
+            className="grid size-8 place-items-center rounded-lg text-slate-400 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-zinc-100 transition-colors cursor-pointer"
             title="Close (Esc)"
           >
             <X className="size-4" />
@@ -130,40 +158,50 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 space-y-4 overflow-y-auto scrollbar-thin">
-          <div className="rounded-2xl border border-slate-200/80 bg-[#E8F1F3]/40 p-3.5 space-y-2 text-[13px]">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">To Forwarder:</span>
-              <span className="font-semibold text-slate-900">{forwarder.name}</span>
+        <div className="p-6 space-y-4 overflow-y-auto bg-white dark:bg-[#0D1017] scrollbar-thin">
+          <div className="rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#111318] p-3.5 space-y-2 text-[13px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-zinc-400 font-medium">To Forwarder:</span>
+              <span className="font-semibold text-slate-950 dark:text-zinc-100">
+                {forwarder.name}
+              </span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-medium">Recipient Address:</span>
-              <span className="font-mono text-slate-800 font-semibold">{forwarder.email}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-zinc-400 font-medium">
+                Recipient Address:
+              </span>
+              <span className="font-mono text-slate-800 dark:text-zinc-200 font-semibold">
+                {forwarder.email}
+              </span>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700">Subject Line</label>
+            <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+              Subject Line
+            </label>
             <input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-xs sm:text-[13px] font-semibold text-slate-900 focus:bg-white focus:border-[#6A80A9] focus:ring-4 focus:ring-[#6A80A9]/10 focus:outline-none transition-all"
+              className="h-11 w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-3.5 text-xs sm:text-[13px] font-semibold text-slate-950 dark:text-zinc-100 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none transition-colors"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700">Message Body</label>
+            <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
+              Message Body
+            </label>
             <textarea
               rows={6}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs sm:text-[13px] font-medium text-slate-900 focus:bg-white focus:border-[#6A80A9] focus:ring-4 focus:ring-[#6A80A9]/10 focus:outline-none transition-all"
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] p-3.5 text-xs sm:text-[13px] font-medium text-slate-950 dark:text-zinc-100 focus:border-slate-950 dark:focus:border-white/30 focus:outline-none transition-colors"
             />
           </div>
 
-          <div className="rounded-xl bg-[#E8F1F3]/30 p-3 text-[11.5px] text-slate-600 flex items-center gap-2 border border-[#6A80A9]/20">
-            <Sparkles className="size-4 text-[#6A80A9] shrink-0" />
+          <div className="rounded-xl bg-white dark:bg-[#111318] p-3 text-[11.5px] text-slate-600 dark:text-zinc-400 flex items-center gap-2 border border-slate-200/90 dark:border-white/10">
+            <Mail className="size-4 text-slate-950 dark:text-zinc-200 shrink-0" />
             <span>
               Connected to Nashmia Email Engine. Real dispatch delivers live notification to
               forwarder inbox.
@@ -172,11 +210,11 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
         </div>
 
         {/* Modal Footer */}
-        <div className="border-t border-slate-100 px-6 py-4 flex items-center justify-end gap-3 bg-slate-50/80 shrink-0">
+        <div className="border-t border-slate-200 dark:border-white/10 px-6 py-4 flex items-center justify-end gap-3 bg-white dark:bg-[#111318] shrink-0">
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="h-9 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#161922] px-4 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-zinc-100 transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -184,7 +222,7 @@ export function SendTestEmailModal({ open, onOpenChange, forwarder }: SendTestEm
             type="button"
             onClick={handleSend}
             disabled={isSending}
-            className="flex items-center gap-2 rounded-xl bg-black px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-950 dark:bg-white px-5 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
           >
             <Send className="size-3.5" />
             <span>{isSending ? "Dispatching..." : "Send Test Email"}</span>
